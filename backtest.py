@@ -431,7 +431,7 @@ def build_signals(bars, pip):
             elif dn >= k and up == 0:
                 arr[i] = -1
         S[f"CONFLUENCE : {k} signaux ou plus"] = arr
-    return S, (o, h, l, c)
+    return S, (o, h, l, c), {"e50": e50, "e200": e200, "at": at}
 
 
 # ----------------------------------------------------------- simulation
@@ -500,57 +500,88 @@ def fmt_row(name, s):
 HEADER = f"{'':<40} {'trades':>5} {'gagnes':>7} {'borne*':>7} {'moy/trade':>9} {'':>8} {'duree':>7}"
 
 
+def variants_of(sig, hours, ex):
+    """Meme signal, filtre de differentes facons. Retourne {nom_variante: liste}."""
+    n = len(sig)
+    e50, e200, at = ex["e50"], ex["e200"], ex["at"]
+    # volatilite : ATR au-dessus ou au-dessous de la mediane des 500 dernieres bougies
+    hi_vol = [False] * n
+    for i in range(520, n):
+        w = sorted(x for x in at[i - 500:i] if x is not None)
+        if w and at[i] is not None:
+            hi_vol[i] = at[i] > w[len(w) // 2]
+
+    def f(cond):
+        return [s if (s != 0 and cond(i, s)) else 0 for i, s in enumerate(sig)]
+    return {
+        "base": sig,
+        "avec la tendance": f(lambda i, s: (s == 1 and e50[i] > e200[i]) or (s == -1 and e50[i] < e200[i])),
+        "contre la tendance": f(lambda i, s: (s == 1 and e50[i] < e200[i]) or (s == -1 and e50[i] > e200[i])),
+        "Londres+NY (7h-16h UTC)": f(lambda i, s: 7 <= hours[i] < 16),
+        "Asie (0h-7h UTC)": f(lambda i, s: 0 <= hours[i] < 7),
+        "forte volatilite": f(lambda i, s: hi_vol[i]),
+        "faible volatilite": f(lambda i, s: not hi_vol[i] and i > 520),
+    }
+
+
 def main():
+    import random
     key = os.environ.get("TWELVE_DATA_KEY", "").strip()
     if not key:
         print("Cle TWELVE_DATA_KEY absente.")
         sys.exit(1)
-    print(f"Seuil de rentabilite : {BREAK_EVEN * 100:.1f} % de trades gagnants "
-          f"(TP {TP_PIPS:.0f} pips / SL {SL_PIPS:.0f} pips, spread {SPREAD_PIPS:.0f} pip inclus)")
-    agg = {}
-    perpair = {}
+    print(f"Seuil de rentabilite : {BREAK_EVEN * 100:.1f} % (TP {TP_PIPS:.0f} / SL {SL_PIPS:.0f} pips, spread {SPREAD_PIPS:.0f} pip)")
+    FOLDS = 3
+    pool = {}      # (regle, variante) -> [trades_pli1, trades_pli2, trades_pli3]
+    rnd = {}
+    random.seed(7)
     for sym in PAIRS:
         keys, bars = fetch_pair(sym, key)
-        if len(bars) < 1500:
+        if len(bars) < 3000:
             print(f"{sym}: {len(bars)} bougies, trop peu, ignoree")
             continue
         print(f"{sym}: {len(bars)} bougies de {keys[0]} a {keys[-1]}")
         pip = 0.01 if "JPY" in sym else 0.0001
-        sigs, _ = build_signals(bars, pip)
-        cut = int(len(bars) * 0.6)
-        for name, rule in sigs.items():
-            tr_train = simulate(bars, pip, rule, 0, cut)
-            tr_test = simulate(bars, pip, rule, cut, len(bars))
-            agg.setdefault(name, [[], []])
-            agg[name][0] += tr_train
-            agg[name][1] += tr_test
-            perpair[(sym, name)] = summarize(tr_test)
+        hours = [int(k[11:13]) for k in keys]
+        sigs, _, ex = build_signals(bars, pip)
+        rand_sig = [random.choice((-1, 1)) if random.random() < 0.02 else 0 for _ in bars]
+        sigs["HASARD (entrees au hasard)"] = rand_sig
+        cuts = [int(len(bars) * k / FOLDS) for k in range(FOLDS + 1)]
+        for name, sig in sigs.items():
+            vs = variants_of(sig, hours, ex) if not name.startswith("HASARD") else {"base": sig}
+            for vname, vs_sig in vs.items():
+                slot = pool.setdefault((name, vname), [[] for _ in range(FOLDS)])
+                for f in range(FOLDS):
+                    slot[f] += simulate(bars, pip, vs_sig, cuts[f], cuts[f + 1])
         time.sleep(PAUSE)
 
-    print("\n=== TOUTES PAIRES ENSEMBLE ===")
-    for part, label in ((0, "APPRENTISSAGE (60 % ancien)"), (1, "TEST (40 % recent, jamais vu)")):
-        print(f"\n{label}\n{HEADER}")
-        for name, parts in agg.items():
-            print(fmt_row(name, summarize(parts[part])))
-    print("\n* borne = limite basse (95 %) du taux de reussite reel. "
-          f"Pour etre sur d'etre rentable elle doit depasser {BREAK_EVEN * 100:.1f} %.")
+    base = pool.get(("HASARD (entrees au hasard)", "base"))
+    if base:
+        allt = [t for p in base for t in p]
+        s = summarize(allt)
+        print(f"\nREFERENCE (entrees au hasard) : {s[0]} trades, {s[2] * 100:.1f} % gagnes -> "
+              "c'est ce que donne le pur hasard avec ce gain et cette perte.")
 
-    print("\n=== REGLES AU-DESSUS DU SEUIL DANS LES DEUX PERIODES (30 trades minimum chacune) ===")
-    found = False
-    for name, parts in agg.items():
-        a, b = summarize(parts[0]), summarize(parts[1])
-        if a[0] >= 30 and b[0] >= 30 and a[2] > BREAK_EVEN and b[2] > BREAK_EVEN:
-            found = True
-            print(fmt_row(name, b))
-    if not found:
-        print("Aucune.")
-
-    print("\n=== PAIRE PAR PAIRE, PERIODE TEST (30 trades minimum, 25 meilleures) ===")
-    print(HEADER)
-    rows = [(k, s) for k, s in perpair.items() if s[0] >= 30]
-    for (sym, name), s in sorted(rows, key=lambda kv: -kv[1][3])[:25]:
-        print(fmt_row(f"{sym} {name}", s))
-    print("\nFin. Attention : un bon resultat isole parmi beaucoup de combinaisons peut etre de la chance.")
+    rows = []
+    for (name, vname), parts in pool.items():
+        if name.startswith("HASARD"):
+            continue
+        ss = [summarize(p) for p in parts]
+        if min(x[0] for x in ss) < 150:
+            continue
+        allt = [t for p in parts for t in p]
+        tot = summarize(allt)
+        rows.append((min(x[2] for x in ss), name, vname, ss, tot))
+    print(f"\n{len(rows)} combinaisons avec au moins 150 trades dans chacune des 3 periodes.")
+    ok = [r for r in rows if r[0] > BREAK_EVEN and r[4][5] > BREAK_EVEN]
+    print(f"Combinaisons au-dessus de {BREAK_EVEN * 100:.1f} % dans les 3 periodes ET borne basse totale au-dessus du seuil : {len(ok)}")
+    print("(par pur hasard on en attendrait environ 1 a 3 sur ce nombre)")
+    print("\n=== 25 MEILLEURES (triees par leur pire periode) ===")
+    print("regle | variante | gagnes par periode (1/2/3) | total | borne | moy/trade")
+    for wmin, name, vname, ss, tot in sorted(rows, key=lambda r: -r[0])[:25]:
+        print(f"{name} | {vname} | {ss[0][2] * 100:.1f}/{ss[1][2] * 100:.1f}/{ss[2][2] * 100:.1f} % | "
+              f"{tot[0]} trades | {tot[5] * 100:.1f} % | {tot[3]:+.2f}p ({tot[3] * FCFA_PER_PIP:+.0f}F)")
+    print("\nFin.")
 
 
 if __name__ == "__main__":
