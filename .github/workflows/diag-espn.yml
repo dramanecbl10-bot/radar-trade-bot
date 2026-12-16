@@ -15,7 +15,10 @@ jobs:
 
           BOT = set("""eng.1 eng.2 eng.3 eng.4 eng.fa eng.league_cup esp.1 esp.2 esp.copa_del_rey ita.1 ita.2 ita.coppa_italia ger.1 ger.2 ger.dfb_pokal fra.1 fra.2 fra.coupe_de_france ned.1 ned.2 por.1 por.2 bel.1 tur.1 sco.1 sco.2 gre.1 den.1 sui.1 aut.1 rus.1 ukr.1 pol.1 cze.1 cro.1 rou.1 swe.1 nor.1 uefa.champions uefa.europa uefa.europa.conf uefa.nations bra.1 bra.2 arg.1 arg.2 col.1 chi.1 uru.1 ecu.1 per.1 par.1 usa.1 mex.1 mex.2 conmebol.libertadores conmebol.sudamericana sau.1 rsa.1 egy.1 mar.1 tun.1 alg.1 jpn.1 kor.1 chn.1 aus.1 ind.1 caf.champions afc.champions""".split())
           UA = {"User-Agent": "Mozilla/5.0"}
-          STAT_NAMES = {"shotsontarget", "shotsongoal", "totalshots", "shots", "woncorners", "cornerkicks", "corners"}
+          SOT = {"shotsontarget", "shotsongoal"}
+          SHO = {"totalshots", "shots"}
+          COR = {"woncorners", "cornerkicks", "corners"}
+          NOW = datetime.datetime.now(datetime.timezone.utc)
 
 
           def get(url, timeout=25):
@@ -26,6 +29,16 @@ jobs:
               return data, time.time() - t
 
 
+          def recent(ev):
+              try:
+                  d = datetime.datetime.fromisoformat(str(ev.get("date", "")).replace("Z", "+00:00"))
+                  if d.tzinfo is None:
+                      d = d.replace(tzinfo=datetime.timezone.utc)
+                  return abs((d - NOW).total_seconds()) <= 20 * 3600
+              except Exception:
+                  return False
+
+
           def scan(slug):
               url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
               try:
@@ -33,29 +46,27 @@ jobs:
                   payload = json.loads(raw)
               except Exception as e:
                   return slug, None, 0.0, type(e).__name__
-              name, ev_n = slug, 0
-              live = live_s = post = post_s = 0
+              info = dict(name=slug, ev=0, live=0, live_c=0, post=0, post_c=0)
               for ev in payload.get("events", []):
                   comps = ev.get("competitions") or []
-                  if not comps:
+                  if not comps or not recent(ev):
                       continue
                   comp = comps[0]
                   lg = ev.get("league") or comp.get("league") or {}
-                  name = lg.get("name") or (payload.get("leagues") or [{}])[0].get("name") or name
+                  info["name"] = lg.get("name") or (payload.get("leagues") or [{}])[0].get("name") or slug
                   state = (comp.get("status") or {}).get("type", {}).get("state", "")
-                  has = False
+                  names = set()
                   for c in comp.get("competitors", []):
-                      names = {(s.get("name") or "").lower() for s in c.get("statistics", [])}
-                      if names & STAT_NAMES:
-                          has = True
-                  ev_n += 1
+                      names |= {(s.get("name") or "").lower() for s in c.get("statistics", [])}
+                  full = bool(names & SOT) and bool(names & SHO) and bool(names & COR)
+                  info["ev"] += 1
                   if state == "in":
-                      live += 1
-                      live_s += has
+                      info["live"] += 1
+                      info["live_c"] += full
                   elif state == "post":
-                      post += 1
-                      post_s += has
-              return slug, dict(name=name, ev=ev_n, live=live, live_s=live_s, post=post, post_s=post_s), dur, ""
+                      info["post"] += 1
+                      info["post_c"] += full
+              return slug, info, dur, ""
 
 
           t0 = time.time()
@@ -68,7 +79,6 @@ jobs:
           if not slugs:
               slugs = sorted(BOT)
               print("Repli : seulement les ligues du bot")
-          print(f"Ligues listees par ESPN : {len(slugs)} (dont {len(BOT & set(slugs))} deja dans le bot sur {len(BOT)})")
 
           res, fails, durs = {}, [], []
           t1 = time.time()
@@ -80,26 +90,21 @@ jobs:
                       res[slug] = info
                       durs.append(dur)
           wall = time.time() - t1
-          print(f"Appels : {len(slugs)} en {wall:.1f} s en parallele (8 a la fois) ; duree moyenne d'un appel {sum(durs)/max(len(durs),1):.2f} s")
-          print(f"Equivalent en sequence : environ {sum(durs):.0f} s")
-          print(f"Echecs : {len(fails)}" + ("  " + ", ".join(f"{a}({b})" for a, b in fails[:15]) if fails else ""))
-          bot_fail = [a for a, b in fails if a in BOT]
-          print(f"Ligues du bot qui echouent : {bot_fail if bot_fail else 'aucune'}")
+          act = {k: v for k, v in res.items() if v["ev"] > 0}
+          new = {k: v for k, v in act.items() if k not in BOT}
+          old = {k: v for k, v in act.items() if k in BOT}
 
-          today = {k: v for k, v in res.items() if v["ev"] > 0}
-          print(f"Ligues avec au moins 1 match aujourd'hui : {len(today)}")
-          tl = sum(v["live"] for v in today.values()); tls = sum(v["live_s"] for v in today.values())
-          tp = sum(v["post"] for v in today.values()); tps = sum(v["post_s"] for v in today.values())
-          print(f"EN DIRECT maintenant : {tl} matchs, dont {tls} avec stats (tirs/corners)")
-          print(f"TERMINES aujourd'hui : {tp} matchs, dont {tps} avec stats")
-          new = {k: v for k, v in today.items() if k not in BOT}
-          old = {k: v for k, v in today.items() if k in BOT}
-          for titre, d in (("NOUVELLES ligues (pas dans le bot)", new), ("Ligues deja dans le bot", old)):
-              nl = sum(v["live"] for v in d.values()); nls = sum(v["live_s"] for v in d.values())
-              np_ = sum(v["post"] for v in d.values()); nps = sum(v["post_s"] for v in d.values())
-              print(f"{titre} : {len(d)} ligues ; direct {nl} (stats {nls}) ; termines {np_} (stats {nps})")
-          print("--- NOUVELLES ligues avec matchs aujourd'hui (slug | nom | matchs | direct stats/total | finis stats/total) ---")
-          for k, v in sorted(new.items(), key=lambda kv: (-kv[1]["live"], -kv[1]["post_s"], kv[0]))[:70]:
-              print(f"{k} | {v['name'][:26]} | {v['ev']} | {v['live_s']}/{v['live']} | {v['post_s']}/{v['post']}")
-          print(f"Duree totale du script : {time.time() - t0:.0f} s")
+          print("--- NOUVELLES ligues avec match(s) dans les 20 h : slug | nom | matchs | direct complets/total | finis complets/total ---")
+          for k, v in sorted(new.items(), key=lambda kv: (-kv[1]["live"], -kv[1]["post_c"], kv[0]))[:45]:
+              print(f"{k} | {v['name'][:24]} | {v['ev']} | {v['live_c']}/{v['live']} | {v['post_c']}/{v['post']}")
+          print("=== RESUME ===")
+          print(f"Ligues listees par ESPN : {len(slugs)} (deja dans le bot : {len(BOT & set(slugs))} sur {len(BOT)})")
+          print(f"Temps : {len(slugs)} appels en {wall:.1f} s (8 a la fois) ; equivalent en sequence {sum(durs):.0f} s")
+          print(f"Echecs : {len(fails)} ; ligues du bot en echec : {[a for a, b in fails if a in BOT] or 'aucune'}")
+          for titre, d in (("NOUVELLES", new), ("DEJA DANS LE BOT", old)):
+              nl = sum(v["live"] for v in d.values()); nlc = sum(v["live_c"] for v in d.values())
+              npo = sum(v["post"] for v in d.values()); npc = sum(v["post_c"] for v in d.values())
+              print(f"{titre} : {len(d)} ligues actives ; DIRECT {nl} matchs (stats completes {nlc}) ; FINIS {npo} (stats completes {npc})")
+          print("(stats completes = tirs cadres + tirs + corners presents)")
+          print(f"Duree du script : {time.time() - t0:.0f} s")
           PY
