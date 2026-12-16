@@ -3,105 +3,125 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#08130d">
+<meta name="theme-color" content="#050b17">
 <title>RADAR TRADE</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{
-  --bg:#08130d; --card:#10201700; --panel:#102017; --panel2:#15291d; --line:#1f3a2a;
-  --txt:#e8f3ec; --mut:#8fa99a; --green:#22c55e; --red:#ef4444; --amber:#f59e0b; --blue:#38bdf8;
+  --bg:#050b17; --panel:#0d1526; --panel2:#111c33; --line:#1b2742;
+  --txt:#e8eefc; --mut:#8b9bb8; --green:#34d399; --greenbg:#0f3d33; --red:#f43f5e; --amber:#fbbf24; --blue:#38bdf8;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-body{min-height:100vh;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
-header{position:sticky;top:0;z-index:5;background:rgba(8,19,13,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
-  padding:calc(12px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;justify-content:space-between}
-.brand{font-weight:800;letter-spacing:.06em;font-size:17px}
-.brand b{color:var(--green)}
-.demo{font-size:11px;font-weight:700;color:var(--amber);border:1px solid var(--amber);border-radius:99px;padding:2px 8px;margin-left:8px;letter-spacing:.05em}
-#maj{font-size:11px;color:var(--mut);text-align:right;line-height:1.3}
-#maj button{all:unset;cursor:pointer;color:var(--green);font-weight:700;margin-left:6px}
-main{max-width:640px;margin:0 auto;padding:14px 16px}
-.tab{display:none}.tab.on{display:block}
-h2{font-size:13px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase;margin:18px 2px 8px;font-weight:700}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font-family:inherit;cursor:pointer}
+.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.wrap{max-width:480px;margin:0 auto;min-height:100vh;padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(18px + env(safe-area-inset-top,0px)) 16px 8px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:38px;height:38px;border-radius:12px;border:1px solid #1d6b57;flex:none}
+.brandname{font-weight:700;font-size:15px;letter-spacing:.02em}
+.demo{font-size:10.5px;font-weight:700;color:var(--amber);border:1px solid rgba(251,191,36,.45);border-radius:99px;padding:2px 8px;margin-left:8px;letter-spacing:.06em;vertical-align:1px}
+.iconbtn{width:44px;height:44px;border-radius:14px;background:var(--panel);border:1px solid var(--line);color:#c7d3ee;display:flex;align-items:center;justify-content:center;flex:none}
+.iconbtn.spin svg{animation:rot .8s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+.body{padding:6px 16px 0;display:flex;flex-direction:column;gap:14px}
+.title{font-size:28px;font-weight:700;line-height:1.15;margin:0;font-family:"Space Grotesk",Inter,system-ui,sans-serif}
+.sub{color:var(--mut);font-size:13px;margin-top:4px}
+.tab{display:none}.tab.on{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.pair{font-size:19px;font-weight:800}
-.side{font-size:12px;font-weight:800;border-radius:8px;padding:3px 9px;letter-spacing:.05em}
-.buy{background:rgba(34,197,94,.15);color:var(--green)}
-.sell{background:rgba(239,68,68,.15);color:var(--red)}
-.meta{color:var(--mut);font-size:12.5px;margin-top:2px}
-.lv{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;margin-top:12px;font-size:14px}
-.lv .n{font-weight:700;font-size:12px;border-radius:7px;padding:3px 8px;text-align:center;min-width:46px}
-.n.tp{background:rgba(34,197,94,.12);color:var(--green)}
-.n.sl{background:rgba(239,68,68,.12);color:var(--red)}
+.pair{font-size:20px;font-weight:700;font-family:"Space Grotesk",Inter,system-ui,sans-serif}
+.side{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;border-radius:99px;padding:5px 11px 5px 9px;letter-spacing:.05em}
+.buy{background:rgba(52,211,153,.14);color:var(--green)}
+.sell{background:rgba(244,63,94,.14);color:var(--red)}
+.meta{color:var(--mut);font-size:13px;margin-top:3px}
+.lv{display:grid;grid-template-columns:62px 1fr auto;gap:10px 12px;align-items:center;margin-top:16px;font-size:15px}
+.lv .n{font-weight:700;font-size:11.5px;letter-spacing:.06em;border-radius:8px;padding:5px 0;text-align:center}
+.n.tp{background:rgba(52,211,153,.12);color:var(--green)}
+.n.sl{background:rgba(244,63,94,.12);color:var(--red)}
 .n.en{background:rgba(56,189,248,.12);color:var(--blue)}
 .lv .px{font-variant-numeric:tabular-nums;font-weight:600}
-.lv .st{font-size:12px;color:var(--mut);text-align:right}
+.lv .px small{color:var(--mut);font-weight:500;font-size:12.5px;margin-left:4px}
+.lv .st{font-size:12.5px;color:var(--mut);text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:5px}
 .lv .st.ok{color:var(--green);font-weight:700}
-.lv .st.ko{color:var(--red);font-weight:700}
-.note{font-size:12.5px;color:var(--mut);line-height:1.5;margin-top:10px}
-.empty{text-align:center;color:var(--mut);padding:34px 14px;line-height:1.6}
-.empty .big{font-size:34px;margin-bottom:6px}
-.pill{display:inline-block;font-size:11.5px;font-weight:700;border-radius:99px;padding:3px 9px}
-.pill.w{background:rgba(34,197,94,.15);color:var(--green)}
-.pill.l{background:rgba(239,68,68,.15);color:var(--red)}
-.pill.z{background:rgba(143,169,154,.15);color:var(--mut)}
-.hist{padding:12px 14px}
-.hist .t{font-size:12.5px;color:var(--mut);margin-top:6px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.chips{display:flex;gap:6px;margin-top:8px}
-.chip{font-size:11.5px;font-weight:700;border-radius:7px;padding:3px 8px;background:var(--panel2);color:var(--mut)}
-.chip.on{background:rgba(34,197,94,.18);color:var(--green)}
-.chip.stop{background:rgba(239,68,68,.18);color:var(--red)}
-.pips{font-weight:800;font-size:17px;font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:var(--mut);line-height:1.55;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.note b{color:#c7d3ee}
+.empty{text-align:center;color:var(--mut);padding:30px 18px;line-height:1.6;font-size:14px}
+.empty .b{width:56px;height:56px;border-radius:18px;background:var(--greenbg);color:var(--green);display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
+.empty strong{display:block;color:var(--txt);font-size:16px;margin-bottom:4px}
+.day{font-size:12px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase;font-weight:700;margin:6px 2px -4px}
+.hist{padding:14px 16px}
+.hist .t{font-size:12.5px;color:var(--mut);margin-top:10px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.chips{display:flex;gap:6px;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;border-radius:8px;padding:4px 9px;background:var(--panel2);color:var(--mut)}
+.chip.on{background:rgba(52,211,153,.14);color:var(--green)}
+.chip.stop{background:rgba(244,63,94,.14);color:var(--red)}
+.pips{font-weight:700;font-size:17px;font-variant-numeric:tabular-nums}
 .pos{color:var(--green)}.neg{color:var(--red)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
-.kpi .v{font-size:23px;font-weight:800;font-variant-numeric:tabular-nums}
-.kpi .l{font-size:12px;color:var(--mut);margin-top:3px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
+.kpi .v{font-size:23px;font-weight:700;font-variant-numeric:tabular-nums;font-family:"Space Grotesk",Inter,system-ui,sans-serif}
+.kpi .l{font-size:12.5px;color:var(--mut);margin-top:4px;line-height:1.35}
 .kpi.wide{grid-column:1/-1}
-svg{width:100%;height:auto;display:block}
-.warn{background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.4);color:#f6c768;border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.5;margin-bottom:12px}
-label{font-size:13px;color:var(--mut);display:block;margin-bottom:6px}
-input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:11px;font-size:16px}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:rgba(8,19,13,.97);border-top:1px solid var(--line);
-  display:flex;padding-bottom:env(safe-area-inset-bottom)}
-nav button{all:unset;flex:1;text-align:center;padding:10px 4px 9px;color:var(--mut);font-size:12px;font-weight:700;cursor:pointer}
-nav button .i{display:block;font-size:20px;margin-bottom:2px}
-nav button.on{color:var(--green)}
-.err{color:var(--amber);font-size:12.5px;text-align:center;margin:8px 0}
-.foot{color:var(--mut);font-size:12px;line-height:1.55;margin-top:16px;text-align:center}
+svg.chart{width:100%;height:auto;display:block}
+.warn{background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.3);color:#f6d37a;border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.5}
+.h2{font-size:12px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase;font-weight:700;margin:6px 2px -4px}
+label{font-size:13px;color:var(--mut);display:block;margin-bottom:8px;line-height:1.45}
+input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:12px;color:var(--txt);padding:12px;font-size:16px}
+.err{background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.3);color:#f6d37a;border-radius:12px;font-size:12.5px;text-align:center;padding:9px}
+.foot{color:var(--mut);font-size:12px;line-height:1.6;text-align:center;padding:4px 8px}
+/* barre du bas : identique à RADAR MATCHS LIVE */
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:30;border-top:1px solid var(--line);background:rgba(8,16,31,.97);backdrop-filter:blur(8px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.nav-in{max-width:480px;margin:0 auto;height:80px;display:grid;grid-template-columns:repeat(3,1fr);padding:8px 6px 10px}
+.nt{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:600;color:var(--mut);min-height:44px;background:none;border:0}
+.nt .p{padding:4px 16px;border-radius:999px;display:flex}
+.nt.on{color:var(--green)}
+.nt.on .p{background:var(--greenbg)}
 </style>
 </head>
 <body>
-<header>
-  <div><span class="brand">RADAR <b>TRADE</b></span><span class="demo">DÉMO</span></div>
-  <div id="maj">—<button id="btnrf" type="button">Actualiser</button></div>
-</header>
-<main>
-  <section id="t-sig" class="tab on"></section>
-  <section id="t-his" class="tab"></section>
-  <section id="t-res" class="tab"></section>
-</main>
-<nav>
-  <button data-t="sig" class="on"><span class="i">📡</span>Signaux</button>
-  <button data-t="his"><span class="i">🧾</span>Historique</button>
-  <button data-t="res"><span class="i">📊</span>Résultats</button>
-</nav>
+<div class="wrap">
+  <div class="top">
+    <div class="brand"><img class="logo" src="icon-192.png" alt=""><div><span class="brandname">RADAR TRADE</span><span class="demo">DÉMO</span></div></div>
+    <button class="iconbtn" id="btnrf" type="button" aria-label="Actualiser"></button>
+  </div>
+  <div class="body">
+    <div><h1 class="title" id="ttl">Signaux</h1><div class="sub" id="maj">—</div></div>
+    <section id="t-sig" class="tab on"></section>
+    <section id="t-his" class="tab"></section>
+    <section id="t-res" class="tab"></section>
+  </div>
+</div>
+<nav class="nav" aria-label="Navigation principale"><div class="nav-in">
+  <button class="nt on" data-t="sig" type="button"><span class="p" data-ic="radar"></span>Signaux</button>
+  <button class="nt" data-t="his" type="button"><span class="p" data-ic="list"></span>Historique</button>
+  <button class="nt" data-t="res" type="button"><span class="p" data-ic="bars"></span>Résultats</button>
+</div></nav>
 
 <script>
 "use strict";
-// ---- réglages (identiques au robot) ----
 const BASE = "https://raw.githubusercontent.com/dramanecbl10-bot/radar-trade-bot/main/";
 const TPS = [15, 30, 45], SL = 60, SPREAD = 1.0;
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-let STATE = {open: []}, HIST = [], lastOk = null, failed = false;
+// ---- icônes dessinées (même style que RADAR MATCHS LIVE) ----
+const PATHS = {
+  radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l5.5-5.5"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  bars: '<path d="M5 20v-8M12 20V5M19 20v-5"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.2 5.6"/><path d="M20 4v7h-7"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  up: '<path d="M4 16l6-6 4 4 6-7"/><path d="M15 7h5v5"/>',
+  down: '<path d="M4 8l6 6 4-4 6 7"/><path d="M15 17h5v-5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+};
+const ic = (n, sz = 20) => `<svg class="ic" viewBox="0 0 24 24" width="${sz}" height="${sz}" aria-hidden="true">${PATHS[n]}</svg>`;
 
-// ---- stockage local (secours hors ligne) ----
+let STATE = {open: []}, HIST = [], lastOk = null, failed = false, CUR = "sig";
+const TITLES = {sig: "Signaux", his: "Historique", res: "Résultats"};
 const ls = {
   get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
   set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
@@ -113,10 +133,9 @@ function parseUtc(s){ return new Date(s.replace(" ", "T") + "Z"); }
 function hhmm(s){ return s.slice(11,16); }
 function dayOf(s){ return s.slice(0,10); }
 function dayFr(s){
-  const d = parseUtc(s + " 00:00:00");
-  return d.toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
+  return parseUtc(s + " 00:00:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",timeZone:"UTC"});
 }
-function pipsTxt(v){ return (v>0?"+":"") + v.toFixed(1).replace(".", ",") + " pips"; }
+function pipsTxt(v){ return (v>0?"+":v<0?"−":"") + Math.abs(v).toFixed(1).replace(".", ",") + " pips"; }
 
 // ---- lecture des données ----
 function parseCsv(txt){
@@ -133,105 +152,101 @@ function parseCsv(txt){
     };
   }).filter(r => r.pair && !isNaN(r.pips));
 }
-
 async function get(name){
-  const url = BASE + name + "?t=" + Math.floor(Date.now()/60000);
-  const r = await fetch(url, {cache:"no-store"});
+  const r = await fetch(BASE + name + "?t=" + Math.floor(Date.now()/60000), {cache:"no-store"});
   if (!r.ok) throw new Error(name + " " + r.status);
   return r;
 }
-
 async function load(){
   failed = false;
+  const b = $("#btnrf"); b.classList.add("spin");
   try {
     try { STATE = await (await get("etat_signaux.json")).json(); }
     catch(e){ if (!String(e.message).includes(" 404")) throw e; STATE = {open: []}; }
     try { HIST = parseCsv(await (await get("historique.csv")).text()); }
     catch(e){ if (!String(e.message).includes(" 404")) throw e; HIST = []; }
     lastOk = new Date();
-    ls.set("rt_state", JSON.stringify(STATE));
-    ls.set("rt_hist", JSON.stringify(HIST));
-    ls.set("rt_ok", String(lastOk.getTime()));
+    ls.set("rt_state", JSON.stringify(STATE)); ls.set("rt_hist", JSON.stringify(HIST)); ls.set("rt_ok", String(lastOk.getTime()));
   } catch(e){
     failed = true;
     try { STATE = JSON.parse(ls.get("rt_state") || '{"open":[]}'); HIST = JSON.parse(ls.get("rt_hist") || "[]"); } catch(_){}
     const t = ls.get("rt_ok"); lastOk = t ? new Date(+t) : null;
   }
+  b.classList.remove("spin");
   render();
 }
 
-// ---- écran 1 : signaux en cours ----
+// ---- Signaux ----
 function levels(sg){
   const pip = pipOf(sg.pair), s = SPREAD*pip, sgn = sg.side === 1 ? 1 : -1;
-  return {
-    tp: TPS.map(t => sg.ref_price + sgn*(s + t*pip)),
-    sl: sg.ref_price + sgn*(s - SL*pip)
-  };
+  return { tp: TPS.map(t => sg.ref_price + sgn*(s + t*pip)), sl: sg.ref_price + sgn*(s - SL*pip) };
 }
 function ageTxt(entry){
   const m = Math.max(0, Math.round((Date.now() - parseUtc(entry).getTime())/60000));
   if (m < 60) return "il y a " + m + " min";
   const h = Math.floor(m/60);
-  return h < 24 ? "il y a " + h + " h " + (m%60) + " min" : "il y a " + Math.floor(h/24) + " j";
+  return h < 24 ? "il y a " + h + " h " + String(m%60).padStart(2,"0") : "il y a " + Math.floor(h/24) + " j";
+}
+function emptyBox(icon, title, text){
+  return `<div class="card empty"><div class="b">${ic(icon, 26)}</div><strong>${title}</strong>${text}</div>`;
 }
 function renderSignals(){
   const open = (STATE.open || []).slice().sort((a,b) => b.entry_time.localeCompare(a.entry_time));
   let h = "";
   if (!open.length){
-    h += `<div class="card empty"><div class="big">🔎</div>
-      <b>Aucun signal en cours</b><br>Le robot regarde les 7 paires toutes les 15 minutes, de 9h à 22h (heure de Ouagadougou), du lundi au vendredi.<br>
-      Compte environ 1 à 2 signaux par jour en moyenne.</div>`;
+    h += emptyBox("radar", "Aucun signal en cours",
+      "Le robot surveille 7 paires toutes les 15 minutes, de 9 h à 22 h, du lundi au vendredi.<br>Compte 1 à 2 signaux par jour en moyenne.");
   }
   open.forEach(sg => {
     const L = levels(sg), buy = sg.side === 1, done = sg.parts;
-    const lv = [];
-    lv.push(`<span class="n en">ENTRÉE</span><span class="px">${fmtPx(sg.pair, sg.ref_price)}</span><span class="st">prix repère</span>`);
+    const lv = [`<span class="n en">ENTRÉE</span><span class="px">${fmtPx(sg.pair, sg.ref_price)}</span><span class="st">prix repère</span>`];
     TPS.forEach((t,i) => {
       const ok = done[i] !== null && done[i] > 0;
-      lv.push(`<span class="n tp">TP${i+1}</span><span class="px">${fmtPx(sg.pair, L.tp[i])} <span class="meta">(+${t} pips)</span></span>
-        <span class="st ${ok?"ok":""}">${ok?"✔ atteint":"en attente"}</span>`);
+      lv.push(`<span class="n tp">TP${i+1}</span><span class="px">${fmtPx(sg.pair, L.tp[i])}<small>+${t} pips</small></span>
+        <span class="st ${ok?"ok":""}">${ok ? ic("check",15) + "atteint" : "en attente"}</span>`);
     });
-    lv.push(`<span class="n sl">STOP</span><span class="px">${fmtPx(sg.pair, L.sl)} <span class="meta">(−${SL} pips)</span></span><span class="st">fixe</span>`);
+    lv.push(`<span class="n sl">STOP</span><span class="px">${fmtPx(sg.pair, L.sl)}<small>−${SL} pips</small></span><span class="st">fixe</span>`);
     h += `<div class="card">
       <div class="row"><div><div class="pair">${esc(sg.pair)}</div>
         <div class="meta">Entrée à ${hhmm(sg.entry_time)} · ${ageTxt(sg.entry_time)}</div></div>
-        <span class="side ${buy?"buy":"sell"}">${buy?"ACHAT":"VENTE"}</span></div>
+        <span class="side ${buy?"buy":"sell"}">${ic(buy?"up":"down",16)}${buy?"ACHAT":"VENTE"}</span></div>
       <div class="lv">${lv.join("")}</div>
-      <div class="note">Règle les pips depuis <b>ton</b> prix d'ouverture : le prix repère est celui du signal. Tu choisis ton lot. Si le signal a plus de 15 min ou si le prix a déjà bougé de plus de 3 pips, mieux vaut passer.</div>
+      <div class="note">Règle les pips depuis <b>ton</b> prix d'ouverture ; le prix repère est celui du signal, et tu choisis ton lot. Si le signal a plus de 15 minutes ou si le prix a déjà bougé de plus de 3 pips, mieux vaut passer.</div>
     </div>`;
   });
-  h += `<div class="foot">Heures affichées : heure locale (UTC).<br>Essai en compte DÉMO : ce ne sont pas des conseils financiers.</div>`;
+  h += `<div class="foot">Heures affichées : heure locale (UTC).<br>Essai en compte DÉMO. Ce ne sont pas des conseils financiers.</div>`;
   $("#t-sig").innerHTML = h;
 }
 
-// ---- écran 2 : historique ----
+// ---- Historique ----
 function renderHistory(){
   if (!HIST.length){
-    $("#t-his").innerHTML = `<div class="card empty"><div class="big">🧾</div><b>Pas encore de signal terminé</b><br>
-      Ici apparaîtront tous les résultats, les gains comme les pertes, sans rien cacher.</div>`;
+    $("#t-his").innerHTML = emptyBox("list", "Pas encore de signal terminé",
+      "Tous les résultats apparaîtront ici, les gains comme les pertes, sans rien cacher.");
     return;
   }
   const rows = HIST.slice().sort((a,b) => b.end.localeCompare(a.end));
   let h = "", cur = "";
   rows.forEach(r => {
     const d = dayOf(r.end);
-    if (d !== cur){ cur = d; h += `<h2>${dayFr(d)}</h2>`; }
+    if (d !== cur){ cur = d; h += `<div class="day">${dayFr(d)}</div>`; }
     const win = r.pips > 0, buy = r.side === "ACHAT";
     h += `<div class="card hist">
-      <div class="row"><div><span class="pair" style="font-size:16px">${esc(r.pair)}</span>
-        <span class="side ${buy?"buy":"sell"}" style="margin-left:6px">${buy?"ACHAT":"VENTE"}</span></div>
+      <div class="row"><div style="display:flex;align-items:center;gap:10px">
+        <span class="pair" style="font-size:17px">${esc(r.pair)}</span>
+        <span class="side ${buy?"buy":"sell"}" style="padding:3px 9px 3px 7px;font-size:11px">${ic(buy?"up":"down",14)}${buy?"ACHAT":"VENTE"}</span></div>
         <span class="pips ${win?"pos":"neg"}">${pipsTxt(r.pips)}</span></div>
       <div class="chips">
-        ${r.tp.map((x,i)=>`<span class="chip ${x?"on":""}">TP${i+1}${x?" ✔":""}</span>`).join("")}
+        ${r.tp.map((x,i)=>`<span class="chip ${x?"on":""}">${x?ic("check",13):""}TP${i+1}</span>`).join("")}
         ${r.stop?`<span class="chip stop">STOP</span>`:""}
       </div>
-      <div class="t"><span>Signal ${hhmm(r.signal)} → fin ${hhmm(r.end)}</span><span>Repère ${esc(r.pair.includes("JPY")?r.ref.toFixed(3):r.ref.toFixed(5))}</span></div>
+      <div class="t"><span>Signal ${hhmm(r.signal)} · fin ${hhmm(r.end)}</span><span>Repère ${r.pair.includes("JPY")?r.ref.toFixed(3):r.ref.toFixed(5)}</span></div>
     </div>`;
   });
   $("#t-his").innerHTML = h;
 }
 
-// ---- écran 3 : résultats ----
+// ---- Résultats ----
 function curve(vals){
   const W=340,H=150,p=10;
   let acc=0; const pts=[0]; vals.forEach(v => pts.push(acc += v));
@@ -239,18 +254,18 @@ function curve(vals){
   const x = i => p + i*(W-2*p)/Math.max(1,pts.length-1);
   const y = v => H-p - (v-mn)*(H-2*p)/rg;
   const d = pts.map((v,i)=>(i?"L":"M")+x(i).toFixed(1)+" "+y(v).toFixed(1)).join(" ");
-  const col = acc>=0 ? "#22c55e" : "#ef4444";
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Courbe cumulée en pips">
-    <line x1="${p}" x2="${W-p}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#2d4a39" stroke-dasharray="4 4"/>
+  const col = acc>=0 ? "#34d399" : "#f43f5e";
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Courbe cumulée en pips">
+    <line x1="${p}" x2="${W-p}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#2a3a5c" stroke-dasharray="4 4"/>
     <path d="${d}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
   </svg>`;
 }
 function renderResults(){
   const n = HIST.length;
   const lot = parseFloat((ls.get("rt_pipF")||"").replace(",", ".")) || 0;
-  let h = `<div class="warn">Essai en compte <b>DÉMO</b>. Un petit nombre de signaux ne prouve rien : il faut au moins 100 signaux (4 à 8 semaines) avant de juger la méthode.</div>`;
+  let h = `<div class="warn">Essai en compte <b>DÉMO</b>. Quelques signaux ne prouvent rien : il en faut au moins 100 (4 à 8 semaines) avant de juger la méthode.</div>`;
   if (!n){
-    h += `<div class="card empty"><div class="big">📊</div><b>Pas encore de résultats</b><br>Ils s'afficheront dès le premier signal terminé.</div>`;
+    h += emptyBox("bars", "Pas encore de résultats", "Ils s'afficheront dès le premier signal terminé.");
   } else {
     const wins = HIST.filter(r=>r.pips>0).length, stops = HIST.filter(r=>r.stop).length;
     const tot = HIST.reduce((a,r)=>a+r.pips,0), avg = tot/n;
@@ -259,11 +274,11 @@ function renderResults(){
     const byDay = {}; sorted.forEach(r => byDay[dayOf(r.end)] = (byDay[dayOf(r.end)]||0) + r.pips);
     const days = Object.values(byDay), dw = days.filter(v=>v>0).length;
     const best = Math.max(...HIST.map(r=>r.pips)), worst = Math.min(...HIST.map(r=>r.pips));
-    const f = v => lot ? `<div class="l" style="margin-top:2px">≈ ${Math.round(v*lot).toLocaleString("fr-FR")} F</div>` : "";
+    const f = v => lot ? `<div class="l">≈ ${Math.round(v*lot).toLocaleString("fr-FR")} F</div>` : "";
     h += `<div class="grid">
-      <div class="kpi wide"><div class="l">Gain total (tous les signaux terminés)</div>
-        <div class="v ${tot>=0?"pos":"neg"}">${pipsTxt(tot)}</div>${f(tot)}
-        <div style="margin-top:10px">${curve(sorted.map(r=>r.pips))}</div></div>
+      <div class="kpi wide"><div class="l" style="margin:0 0 4px">Gain total, tous signaux terminés</div>
+        <div class="v ${tot>=0?"pos":"neg"}" style="font-size:30px">${pipsTxt(tot)}</div>${f(tot)}
+        <div style="margin-top:12px">${curve(sorted.map(r=>r.pips))}</div></div>
       <div class="kpi"><div class="v">${n}</div><div class="l">signaux terminés</div></div>
       <div class="kpi"><div class="v">${Math.round(100*wins/n)} %</div><div class="l">gagnants (${wins} sur ${n})</div></div>
       <div class="kpi"><div class="v ${avg>=0?"pos":"neg"}">${pipsTxt(avg)}</div><div class="l">moyenne par signal</div></div>
@@ -271,20 +286,17 @@ function renderResults(){
       <div class="kpi"><div class="v">${hit(0)} %</div><div class="l">TP1 atteint</div></div>
       <div class="kpi"><div class="v">${hit(1)} % · ${hit(2)} %</div><div class="l">TP2 · TP3 atteints</div></div>
       <div class="kpi"><div class="v">${dw} / ${days.length}</div><div class="l">jours gagnants</div></div>
-      <div class="kpi"><div class="v">${best.toFixed(0)} / ${worst.toFixed(0)}</div><div class="l">meilleur / pire signal (pips)</div></div>
+      <div class="kpi"><div class="v">${best.toFixed(0)} / ${worst.toFixed(0)}</div><div class="l">meilleur / pire signal, en pips</div></div>
     </div>`;
   }
-  h += `<h2>Ma valeur d'un pip (facultatif)</h2><div class="card">
-    <label for="pipF">Combien de F gagnes-tu par pip avec ton lot ? Regarde sur Exness : gain en F ÷ nombre de pips.</label>
+  h += `<div class="h2">Valeur d'un pip (facultatif)</div><div class="card">
+    <label for="pipF">Combien de F gagnes-tu par pip avec ton lot ? Sur Exness : gain en F divisé par le nombre de pips.</label>
     <input id="pipF" inputmode="decimal" placeholder="ex. 120" value="${esc(ls.get("rt_pipF")||"")}">
-    <div class="note">Seulement pour convertir les pips en F à l'écran. Rien n'est envoyé nulle part.</div></div>`;
-  h += `<h2>La méthode</h2><div class="card note" style="margin-top:0">
-    <b>Marteau / étoile filante</b> sur 7 paires majeures (EUR/USD, GBP/USD, USD/JPY, USD/CHF, AUD/USD, USD/CAD, NZD/USD), bougies de 30 min,
-    quand le marché est assez agité, de 9h à 22h.<br><br>
-    <b>Objectifs</b> TP1 +15, TP2 +30, TP3 +45 pips (un tiers de la position chacun). <b>Stop</b> −60 pips, fixe.
-    Le spread (1 pip) est compté.<br><br>
-    <b>Résultat du test passé</b> (2,7 ans de données) : environ 83 % des signaux touchent TP1 et environ 17 % perdent tout. Un test passé ne garantit rien :
-    c'est cet essai en direct qui dira la vérité. Les pertes sont affichées comme les gains.</div>`;
+    <div class="note" style="margin-top:12px">Sert seulement à convertir les pips en F à l'écran. Rien n'est envoyé nulle part.</div></div>`;
+  h += `<div class="h2">La méthode</div><div class="card" style="font-size:13.5px;line-height:1.6;color:var(--mut)">
+    <b style="color:var(--txt)">Marteau et étoile filante</b> sur 7 paires majeures (EUR/USD, GBP/USD, USD/JPY, USD/CHF, AUD/USD, USD/CAD, NZD/USD), bougies de 30 minutes, quand le marché est assez agité, de 9 h à 22 h.<br><br>
+    <b style="color:var(--txt)">Objectifs</b> TP1 +15, TP2 +30, TP3 +45 pips (un tiers de la position chacun). <b style="color:var(--txt)">Stop</b> −60 pips, fixe. Le spread (1 pip) est compté.<br><br>
+    <b style="color:var(--txt)">Test sur le passé</b> (2,7 ans) : environ 83 % des signaux touchent TP1 et environ 17 % perdent tout. Le passé ne garantit rien : c'est cet essai en direct qui dira la vérité, et les pertes sont affichées comme les gains.</div>`;
   $("#t-res").innerHTML = h;
   const inp = $("#pipF");
   if (inp) inp.addEventListener("change", () => { ls.set("rt_pipF", inp.value.trim()); renderResults(); });
@@ -294,19 +306,23 @@ function renderResults(){
 function render(){
   renderSignals(); renderHistory(); renderResults();
   const t = lastOk ? lastOk.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit",timeZone:"UTC"}) : "—";
-  $("#maj").firstChild.nodeValue = "Mis à jour " + t + " ";
+  $("#maj").textContent = "Mis à jour à " + t;
+  document.querySelectorAll(".err").forEach(e => e.remove());
   if (failed){
     const e = document.createElement("div"); e.className = "err";
     e.textContent = "Connexion impossible : dernières données connues.";
-    document.querySelector("main").prepend(e);
-    setTimeout(() => e.remove(), 6000);
+    $("#ttl").parentElement.after(e);
   }
 }
-document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
-  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
-  document.querySelectorAll(".tab").forEach(s => s.classList.toggle("on", s.id === "t-" + b.dataset.t));
+function go(t){
+  CUR = t;
+  document.querySelectorAll(".nt").forEach(x => x.classList.toggle("on", x.dataset.t === t));
+  document.querySelectorAll(".tab").forEach(s => s.classList.toggle("on", s.id === "t-" + t));
+  $("#ttl").textContent = TITLES[t];
   window.scrollTo(0,0);
-}));
+}
+document.querySelectorAll(".nt").forEach(b => { b.querySelector(".p").innerHTML = ic(b.querySelector(".p").dataset.ic, 24); b.addEventListener("click", () => go(b.dataset.t)); });
+$("#btnrf").innerHTML = ic("refresh", 20);
 $("#btnrf").addEventListener("click", load);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 setInterval(load, 120000);
