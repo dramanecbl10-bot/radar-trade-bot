@@ -2,8 +2,8 @@ name: Signaux en direct (demo)
 
 on:
   schedule:
-    # lundi a vendredi, a H:02, H:17, H:32 et H:47 UTC, de 9h a 22h (le passage de :17 et :47 rattrape un retard eventuel)
-    - cron: "2,17,32,47 9-22 * * 1-5"
+    # lundi a vendredi, a H:07, H:22, H:37 et H:52 UTC, de 9h a 22h (minutes moins chargees chez GitHub)
+    - cron: "7,22,37,52 9-22 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -31,5 +31,6 @@ jobs:
         run: |
           git config user.name "radar-trade-bot"
           git config user.email "radar-trade-bot@users.noreply.github.com"
-          git add etat_signaux.json historique.csv 2>/dev/null || true
+          git add etat_signaux.json || true
+          git add historique.csv || true
           git diff --cached --quiet || (git commit -m "maj signaux" && git pull --rebase -q && git push -q)
