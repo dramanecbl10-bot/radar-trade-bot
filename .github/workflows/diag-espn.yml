@@ -1,0 +1,105 @@
+name: Diagnostic ESPN (ligues)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Tester toutes les ligues ESPN
+        run: |
+          python3 - <<'PY'
+          import json, re, time, datetime, urllib.request, concurrent.futures as cf
+
+          BOT = set("""eng.1 eng.2 eng.3 eng.4 eng.fa eng.league_cup esp.1 esp.2 esp.copa_del_rey ita.1 ita.2 ita.coppa_italia ger.1 ger.2 ger.dfb_pokal fra.1 fra.2 fra.coupe_de_france ned.1 ned.2 por.1 por.2 bel.1 tur.1 sco.1 sco.2 gre.1 den.1 sui.1 aut.1 rus.1 ukr.1 pol.1 cze.1 cro.1 rou.1 swe.1 nor.1 uefa.champions uefa.europa uefa.europa.conf uefa.nations bra.1 bra.2 arg.1 arg.2 col.1 chi.1 uru.1 ecu.1 per.1 par.1 usa.1 mex.1 mex.2 conmebol.libertadores conmebol.sudamericana sau.1 rsa.1 egy.1 mar.1 tun.1 alg.1 jpn.1 kor.1 chn.1 aus.1 ind.1 caf.champions afc.champions""".split())
+          UA = {"User-Agent": "Mozilla/5.0"}
+          STAT_NAMES = {"shotsontarget", "shotsongoal", "totalshots", "shots", "woncorners", "cornerkicks", "corners"}
+
+
+          def get(url, timeout=25):
+              t = time.time()
+              req = urllib.request.Request(url, headers=UA)
+              with urllib.request.urlopen(req, timeout=timeout) as r:
+                  data = r.read().decode()
+              return data, time.time() - t
+
+
+          def scan(slug):
+              url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
+              try:
+                  raw, dur = get(url)
+                  payload = json.loads(raw)
+              except Exception as e:
+                  return slug, None, 0.0, type(e).__name__
+              name, ev_n = slug, 0
+              live = live_s = post = post_s = 0
+              for ev in payload.get("events", []):
+                  comps = ev.get("competitions") or []
+                  if not comps:
+                      continue
+                  comp = comps[0]
+                  lg = ev.get("league") or comp.get("league") or {}
+                  name = lg.get("name") or (payload.get("leagues") or [{}])[0].get("name") or name
+                  state = (comp.get("status") or {}).get("type", {}).get("state", "")
+                  has = False
+                  for c in comp.get("competitors", []):
+                      names = {(s.get("name") or "").lower() for s in c.get("statistics", [])}
+                      if names & STAT_NAMES:
+                          has = True
+                  ev_n += 1
+                  if state == "in":
+                      live += 1
+                      live_s += has
+                  elif state == "post":
+                      post += 1
+                      post_s += has
+              return slug, dict(name=name, ev=ev_n, live=live, live_s=live_s, post=post, post_s=post_s), dur, ""
+
+
+          t0 = time.time()
+          slugs = []
+          try:
+              raw, _ = get("https://sports.core.api.espn.com/v2/sports/soccer/leagues?limit=500", 40)
+              slugs = sorted(set(re.findall(r"/soccer/leagues/([A-Za-z0-9._-]+)", raw)))
+          except Exception as e:
+              print("Liste des ligues impossible :", type(e).__name__)
+          if not slugs:
+              slugs = sorted(BOT)
+              print("Repli : seulement les ligues du bot")
+          print(f"Ligues listees par ESPN : {len(slugs)} (dont {len(BOT & set(slugs))} deja dans le bot sur {len(BOT)})")
+
+          res, fails, durs = {}, [], []
+          t1 = time.time()
+          with cf.ThreadPoolExecutor(max_workers=8) as ex:
+              for slug, info, dur, err in ex.map(scan, slugs):
+                  if info is None:
+                      fails.append((slug, err))
+                  else:
+                      res[slug] = info
+                      durs.append(dur)
+          wall = time.time() - t1
+          print(f"Appels : {len(slugs)} en {wall:.1f} s en parallele (8 a la fois) ; duree moyenne d'un appel {sum(durs)/max(len(durs),1):.2f} s")
+          print(f"Equivalent en sequence : environ {sum(durs):.0f} s")
+          print(f"Echecs : {len(fails)}" + ("  " + ", ".join(f"{a}({b})" for a, b in fails[:15]) if fails else ""))
+          bot_fail = [a for a, b in fails if a in BOT]
+          print(f"Ligues du bot qui echouent : {bot_fail if bot_fail else 'aucune'}")
+
+          today = {k: v for k, v in res.items() if v["ev"] > 0}
+          print(f"Ligues avec au moins 1 match aujourd'hui : {len(today)}")
+          tl = sum(v["live"] for v in today.values()); tls = sum(v["live_s"] for v in today.values())
+          tp = sum(v["post"] for v in today.values()); tps = sum(v["post_s"] for v in today.values())
+          print(f"EN DIRECT maintenant : {tl} matchs, dont {tls} avec stats (tirs/corners)")
+          print(f"TERMINES aujourd'hui : {tp} matchs, dont {tps} avec stats")
+          new = {k: v for k, v in today.items() if k not in BOT}
+          old = {k: v for k, v in today.items() if k in BOT}
+          for titre, d in (("NOUVELLES ligues (pas dans le bot)", new), ("Ligues deja dans le bot", old)):
+              nl = sum(v["live"] for v in d.values()); nls = sum(v["live_s"] for v in d.values())
+              np_ = sum(v["post"] for v in d.values()); nps = sum(v["post_s"] for v in d.values())
+              print(f"{titre} : {len(d)} ligues ; direct {nl} (stats {nls}) ; termines {np_} (stats {nps})")
+          print("--- NOUVELLES ligues avec matchs aujourd'hui (slug | nom | matchs | direct stats/total | finis stats/total) ---")
+          for k, v in sorted(new.items(), key=lambda kv: (-kv[1]["live"], -kv[1]["post_s"], kv[0]))[:70]:
+              print(f"{k} | {v['name'][:26]} | {v['ev']} | {v['live_s']}/{v['live']} | {v['post_s']}/{v['post']}")
+          print(f"Duree totale du script : {time.time() - t0:.0f} s")
+          PY
