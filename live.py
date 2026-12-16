@@ -247,10 +247,10 @@ def main():
         print("Cle TWELVE_DATA_KEY absente.")
         sys.exit(1)
     now = dt.datetime.utcnow()
-    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+    if os.environ.get("SEND_TEST", "").strip().lower() == "true":
         notify(topic, "Test RADAR TRADE",
                "Test : le robot fonctionne et les alertes arrivent sur ton telephone.", "bell")
-        print("Message de test envoye (lancement manuel).")
+        print("Message de test envoye (lancement manuel avec test).")
     if now.weekday() >= 5:
         print("Week-end : rien a faire.")
         return
