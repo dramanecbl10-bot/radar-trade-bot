@@ -2,7 +2,8 @@
 """RADAR TRADE - essai en direct SANS ARGENT (signaux + suivi des resultats).
 
 Methode testee : marteau / etoile filante, en forte volatilite, signaux de 9h a 22h (UTC).
-Gain = 20 pips, perte = 32 pips, spread compte = 1 pip. Meme logique que le test historique.
+Objectifs 15 / 30 / 45 pips (3 parts egales), perte 60 pips (stop fixe), spread compte = 1 pip.
+Meme logique que le test historique.
 
 Secrets lus dans l'environnement (jamais affiches) :
   TWELVE_DATA_KEY  cle Twelve Data
@@ -18,13 +19,13 @@ import urllib.parse
 import urllib.request
 
 PAIRS = ["EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD"]
-TP_PIPS, SL_PIPS, SPREAD_PIPS = 20.0, 32.0, 1.0
+TPS = (15, 30, 45)
+SL_PIPS, SPREAD_PIPS = 60, 1.0
 RATIO, CTX, VOL_MIN = 2.0, 10, 0.5
 WIN_START, WIN_END = 9, 22
 BARS = 800
 STATE_FILE = "etat_signaux.json"
 HISTORY_FILE = "historique.csv"
-LOT = "0,02"
 
 
 def pip_of(sym):
@@ -95,24 +96,43 @@ def signal_at(bars, keys, i):
     return 0
 
 
-def resolve(sig, keys, bars, now):
-    """Regarde les bougies fermees depuis l'entree. Retourne 'gagne', 'perdu' ou None."""
-    pip = pip_of(sig["pair"])
-    s, tp, sl = SPREAD_PIPS * pip, TP_PIPS * pip, SL_PIPS * pip
-    px = sig["ref_price"]
-    for k, b in zip(keys, bars):
-        if k < sig["entry_time"]:
+def advance(sg, keys, bars):
+    """Fait avancer un signal ouvert avec les bougies fermees depuis le dernier controle.
+    Meme logique que le test : stop verifie d'abord (cas prudent), puis les objectifs."""
+    pip = pip_of(sg["pair"])
+    s = SPREAD_PIPS * pip
+    px = sg["ref_price"]
+    parts = sg["parts"]
+    events = []
+    for k_, b in zip(keys, bars):
+        if k_ < sg["entry_time"] or k_ <= sg.get("last_checked", ""):
             continue
         _, h, l, _ = b
-        if sig["side"] == 1:
-            hit_tp, hit_sl = h >= px + s + tp, l <= px + s - sl
+        if sg["side"] == 1:
+            stop_hit = l <= px + s - SL_PIPS * pip
         else:
-            hit_tp, hit_sl = l <= px - s - tp, h >= px - s + sl
-        if hit_sl:
-            return "perdu", k
-        if hit_tp:
-            return "gagne", k
-    return None, None
+            stop_hit = h >= px - s + SL_PIPS * pip
+        sg["last_checked"] = k_
+        if stop_hit:
+            for k in range(3):
+                if parts[k] is None:
+                    parts[k] = -float(SL_PIPS)
+            events.append(("stop", k_))
+            sg["end_time"] = k_
+            break
+        for k in range(3):
+            if parts[k] is None:
+                if sg["side"] == 1:
+                    hit = h >= px + s + TPS[k] * pip
+                else:
+                    hit = l <= px - s - TPS[k] * pip
+                if hit:
+                    parts[k] = float(TPS[k])
+                    events.append((f"tp{k + 1}", k_))
+        if all(p is not None for p in parts):
+            sg["end_time"] = k_
+            break
+    return events
 
 
 # ------------------------------------------------------------ notification
@@ -149,32 +169,44 @@ def log_history(row):
     with open(HISTORY_FILE, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if new:
-            w.writerow(["paire", "sens", "heure_signal_utc", "prix_ref", "resultat", "heure_fin_utc"])
+            w.writerow(["paire", "sens", "heure_signal_utc", "prix_ref", "tp1", "tp2", "tp3", "stop_touche", "pips_moyens", "heure_fin_utc"])
         w.writerow(row)
 
 
 def process_pair(sym, keys, bars, st, now, topic):
-    """Retourne une liste de messages (titre, texte)."""
+    """Retourne une liste de messages (titre, texte, tags)."""
     out = []
-    # 1) resultats des signaux ouverts
+    just_closed = False
+    # 1) suivi des signaux ouverts
     still = []
     for sg in st["open"]:
         if sg["pair"] != sym:
             still.append(sg)
             continue
-        res, when = resolve(sg, keys, bars, now)
-        if res:
+        evs = advance(sg, keys, bars)
+        side_txt = "achat" if sg["side"] == 1 else "vente"
+        for name, when in evs:
+            if name == "stop":
+                left = [i + 1 for i, p in enumerate(sg["parts"]) if p is not None and p < 0]
+                out.append((f"Stop {sym}", f"STOP touche : {sym} {side_txt} du {sg['signal_time']} UTC. "
+                            f"-{SL_PIPS} pips sur les parts restantes.", "x"))
+            else:
+                k = int(name[2]) - 1
+                out.append((f"{name.upper()} {sym}", f"{name.upper()} atteint : {sym} {side_txt} du "
+                            f"{sg['signal_time']} UTC (+{TPS[k]} pips).", "white_check_mark"))
+        if "end_time" in sg:
+            if sg["end_time"] == keys[-1]:
+                just_closed = True
+            p = sg["parts"]
             log_history([sym, "ACHAT" if sg["side"] == 1 else "VENTE", sg["signal_time"],
-                         fmt(sym, sg["ref_price"]), res, when])
-            gain = "+20 pips (+1500 F)" if res == "gagne" else "-32 pips (-2400 F)"
-            out.append((f"Resultat {sym}", f"{'GAGNE' if res == 'gagne' else 'PERDU'} : {sym} "
-                        f"{'achat' if sg['side'] == 1 else 'vente'} du {sg['signal_time']} UTC. {gain}",
-                        "white_check_mark" if res == "gagne" else "x"))
+                         fmt(sym, sg["ref_price"]),
+                         "oui" if p[0] > 0 else "non", "oui" if p[1] > 0 else "non", "oui" if p[2] > 0 else "non",
+                         "oui" if min(p) < 0 else "non", f"{sum(p) / 3:.1f}", sg["end_time"]])
         else:
             still.append(sg)
     st["open"] = still
-    # 2) nouveau signal
-    if any(sg["pair"] == sym for sg in st["open"]):
+    # 2) nouveau signal (pas sur la bougie meme ou la position precedente vient de se fermer)
+    if just_closed or any(sg["pair"] == sym for sg in st["open"]):
         return out
     i = len(bars) - 1
     side = signal_at(bars, keys, i)
@@ -186,21 +218,23 @@ def process_pair(sym, keys, bars, st, now, topic):
     st["seen"].append(sid)
     entry_time = (parse(keys[i]) + dt.timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
     ref = bars[i][3]                       # prix de reference = cloture de la bougie du signal
-    sg = {"pair": sym, "side": side, "signal_time": keys[i], "entry_time": entry_time, "ref_price": ref}
+    sg = {"pair": sym, "side": side, "signal_time": keys[i], "entry_time": entry_time,
+          "ref_price": ref, "parts": [None, None, None]}
     st["open"].append(sg)
     delay = int((now - (parse(keys[i]) + dt.timedelta(minutes=30))).total_seconds() / 60)
     pip = pip_of(sym)
     s = SPREAD_PIPS * pip
-    if side == 1:
-        tp_px, sl_px = ref + s + TP_PIPS * pip, ref + s - SL_PIPS * pip
-    else:
-        tp_px, sl_px = ref - s - TP_PIPS * pip, ref - s + SL_PIPS * pip
+    sgn = 1 if side == 1 else -1
+    tps_px = [ref + sgn * (s + tp * pip) for tp in TPS]
+    sl_px = ref + sgn * (s - SL_PIPS * pip)
     word = "ACHAT" if side == 1 else "VENTE"
-    txt = (f"{word} {sym} (compte DEMO, lot {LOT})\n"
+    txt = (f"{word} {sym} (compte DEMO)\n"
            f"Prix repere : {fmt(sym, ref)}\n"
-           f"Gain : +{TP_PIPS:.0f} pips  (vers {fmt(sym, tp_px)})\n"
-           f"Perte : -{SL_PIPS:.0f} pips  (vers {fmt(sym, sl_px)})\n"
-           f"Regle les pips depuis TON prix d'ouverture.\n"
+           f"TP1 : +{TPS[0]} pips (vers {fmt(sym, tps_px[0])})\n"
+           f"TP2 : +{TPS[1]} pips (vers {fmt(sym, tps_px[1])})\n"
+           f"TP3 : +{TPS[2]} pips (vers {fmt(sym, tps_px[2])})\n"
+           f"STOP : -{SL_PIPS} pips (vers {fmt(sym, sl_px)})\n"
+           f"Regle les pips depuis TON prix d'ouverture. Tu choisis ton lot.\n"
            f"Signal de la bougie {keys[i][11:16]} UTC, envoye avec {max(delay, 0)} min de retard.")
     out.append((f"Signal {sym}", txt, "chart_with_upwards_trend" if side == 1 else "chart_with_downwards_trend"))
     return out
