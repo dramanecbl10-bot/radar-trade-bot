@@ -2,9 +2,13 @@ name: Signaux en direct (demo)
 
 on:
   schedule:
-    # lundi a vendredi, a H:07, H:22, H:37 et H:52 UTC, de 9h a 22h (minutes moins chargees chez GitHub)
-    - cron: "7,22,37,52 9-22 * * 1-5"
+    # filet de securite : une fois par heure (le declencheur principal est cron-job.org, toutes les 15 minutes)
+    - cron: "47 9-22 * * 1-5"
   workflow_dispatch:
+    inputs:
+      test:
+        description: "Envoyer un message de test (true ou false)"
+        default: "false"
 
 permissions:
   contents: write
@@ -26,6 +30,7 @@ jobs:
         env:
           TWELVE_DATA_KEY: ${{ secrets.TWELVE_DATA_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          SEND_TEST: ${{ github.event.inputs.test }}
         run: python live.py
       - name: Enregistrer l'historique
         run: |
