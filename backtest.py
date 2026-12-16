@@ -21,11 +21,14 @@ import time
 import urllib.parse
 import urllib.request
 
-PAIRS = ["EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD"]
+MAJORS = ["EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD"]
+CROSSES = ["EUR/JPY", "GBP/JPY", "EUR/GBP", "AUD/JPY", "CAD/JPY", "CHF/JPY", "EUR/CHF", "EUR/AUD"]
+PAIRS = MAJORS + CROSSES
+CROSS_SPREAD = 1.5   # hypothese prudente : spread plus large sur les croisees (a verifier sur Exness)
 TP_PIPS = 20.0
 SL_PIPS = 32.0
 SPREAD_PIPS = 1.0
-PAGES = int(os.environ.get("PAGES", "8"))       # 8 pages x 5000 bougies
+PAGES = int(os.environ.get("PAGES", "6"))       # 8 pages x 5000 bougies
 PAUSE = float(os.environ.get("PAUSE", "8.5"))   # limite gratuite : 8 requetes / minute
 BREAK_EVEN = SL_PIPS / (TP_PIPS + SL_PIPS)      # 61,5 %
 FCFA_PER_PIP = 75.0                             # valeur indicative donnee par l'utilisateur
@@ -73,10 +76,10 @@ def atr(h, l, c, n=14):
 
 
 # ----------------------------------------------------------- simulation
-def simulate(bars, pip, sigs, start, end):
+def simulate(bars, pip, sigs, start, end, spread=None):
     """Retourne la liste de (indice_entree, gagnant?, nb_bougies)."""
     o, h, l = [b[0] for b in bars], [b[1] for b in bars], [b[2] for b in bars]
-    s, tp, sl = SPREAD_PIPS * pip, TP_PIPS * pip, SL_PIPS * pip
+    s, tp, sl = (SPREAD_PIPS if spread is None else spread) * pip, TP_PIPS * pip, SL_PIPS * pip
     trades = []
     i = max(start, 1)
     n = len(bars)
@@ -195,114 +198,106 @@ def wick_signals(bars, at, rank, kind, ratio, ctx, vol_min, hours):
 
 WIN_START, WIN_END = 9, 22      # signaux seulement de 9h a 22h (heure UTC = heure du Burkina)
 
-GRID = {
-    "hammer": {"ratio": (1.5, 2.0, 3.0), "ctx": (5, 10, 20), "vol": (0.5, 0.6, 0.7)},
-    "pin": {"ratio": (0.55, 0.66, 0.75), "ctx": (5, 10, 20), "vol": (0.5, 0.6, 0.7)},
-}
-BASE = {"hammer": (2.0, 10, 0.5), "pin": (0.66, 10, 0.5)}
-LABEL = {"hammer": "Marteau / etoile filante", "pin": "Pin bar"}
+GRID_RATIO = (1.5, 2.0)
+GRID_CTX = (5, 10)
+GRID_VOL = (0.0, 0.3, 0.5)
+WIN_START, WIN_END = 9, 22
+
+
+def max_concurrent(intervals):
+    ev = []
+    for a, b in intervals:
+        ev.append((a, 1))
+        ev.append((b, -1))
+    ev.sort(key=lambda x: (x[0], x[1]))
+    cur = mx = 0
+    for _, d in ev:
+        cur += d
+        mx = max(mx, cur)
+    return mx
 
 
 def main():
-    import datetime as dt
-    from statistics import median
     key = os.environ.get("TWELVE_DATA_KEY", "").strip()
     if not key:
         print("Cle TWELVE_DATA_KEY absente.")
         sys.exit(1)
-    print(f"Signaux uniquement entre {WIN_START}h et {WIN_END}h (UTC)")
-    print(f"Seuil de rentabilite : {BREAK_EVEN * 100:.1f} % (TP {TP_PIPS:.0f} / SL {SL_PIPS:.0f} pips, spread {SPREAD_PIPS:.0f} pip)")
+    print(f"Test de volume : marteau / etoile filante, signaux de {WIN_START}h a {WIN_END}h UTC. "
+          f"Seuil de rentabilite {BREAK_EVEN * 100:.1f} %. Spread : {SPREAD_PIPS:.1f} pip (majeures), {CROSS_SPREAD:.1f} pip (croisees).")
     F = 3
-    grid_res = {}      # (kind, ratio, ctx, vol) -> [trades par pli]
-    base_pair = {}     # (kind, pair) -> trades (tous plis)
-    base_month = {}    # kind -> {mois: [gagnes, total]}
-    base_roll = {}     # kind -> [trades traversant 22h UTC, total, gain_pips_total]
+    res = {}      # (ratio, ctx, vol, groupe) -> [trades par pli]
+    days = {"maj": 0, "cro": 0}
+    inter = {}    # (ratio, ctx, vol) -> intervalles (debut, fin)
+    cross_base = {}
     for sym in PAIRS:
         keys, bars = fetch_pair(sym, key)
         if len(bars) < 3000:
             print(f"{sym}: {len(bars)} bougies, ignoree")
             continue
+        grp = "maj" if sym in MAJORS else "cro"
+        spread = SPREAD_PIPS if grp == "maj" else CROSS_SPREAD
         print(f"{sym}: {len(bars)} bougies de {keys[0]} a {keys[-1]}")
+        days[grp] += len({k[:10] for k in keys})
         pip = 0.01 if "JPY" in sym else 0.0001
-        h_, l_, c_ = [b[1] for b in bars], [b[2] for b in bars], [b[3] for b in bars]
+        h_, l_, c_ = [x[1] for x in bars], [x[2] for x in bars], [x[3] for x in bars]
         at = atr(h_, l_, c_)
         rank = pct_rank_atr(at)
         hours = [int(k[11:13]) for k in keys]
-        ts = [dt.datetime.strptime(k, "%Y-%m-%d %H:%M:%S") for k in keys]
-        dayid = [(t - dt.timedelta(hours=22)).toordinal() for t in ts]
         cuts = [int(len(bars) * k / F) for k in range(F + 1)]
-        for kind, g in GRID.items():
-            for ratio in g["ratio"]:
-                for ctx in g["ctx"]:
-                    for vol in g["vol"]:
-                        sig = wick_signals(bars, at, rank, kind, ratio, ctx, vol, hours)
-                        slot = grid_res.setdefault((kind, ratio, ctx, vol), [[] for _ in range(F)])
-                        allt = []
-                        for f in range(F):
-                            tr = simulate(bars, pip, sig, cuts[f], cuts[f + 1])
-                            slot[f] += tr
-                            allt += tr
-                        if (ratio, ctx, vol) == BASE[kind]:
-                            base_pair.setdefault((kind, sym), []).extend(allt)
-                            bm = base_month.setdefault(kind, {})
-                            br = base_roll.setdefault(kind, [0, 0, 0.0])
-                            for (e, win, nb) in allt:
-                                m = keys[e][:7]
-                                b = bm.setdefault(m, [0, 0])
-                                b[0] += 1 if win else 0
-                                b[1] += 1
-                                ex = min(e + nb - 1, len(bars) - 1)
-                                br[1] += 1
-                                br[2] += TP_PIPS if win else -SL_PIPS
-                                if dayid[ex] != dayid[e]:
-                                    br[0] += 1
+        for ratio in GRID_RATIO:
+            for ctx in GRID_CTX:
+                for vol in GRID_VOL:
+                    sig = wick_signals(bars, at, rank, "hammer", ratio, ctx, vol, hours)
+                    slot = res.setdefault((ratio, ctx, vol, grp), [[] for _ in range(F)])
+                    iv = inter.setdefault((ratio, ctx, vol), [])
+                    for f in range(F):
+                        tr = simulate(bars, pip, sig, cuts[f], cuts[f + 1], spread)
+                        slot[f] += tr
+                        for (e, win, nb) in tr:
+                            iv.append((keys[e], keys[min(e + nb - 1, len(keys) - 1)]))
+                    if (ratio, ctx, vol) == (2.0, 10, 0.5) and grp == "cro":
+                        cross_base[sym] = [t for f in range(F) for t in simulate(bars, pip, sig, cuts[f], cuts[f + 1], spread)]
         time.sleep(PAUSE)
 
-    print("\n=== 1. SOLIDITE : 27 reglages voisins par methode ===")
-    print("(ratio mèche | fenêtre de creux | seuil de volatilité) -> gagnés par période / total / moy par trade")
-    for kind in GRID:
-        rows = []
-        for (k, ratio, ctx, vol), parts in grid_res.items():
-            if k != kind:
-                continue
-            ss = [summarize(p) for p in parts]
-            tot = summarize([t for p in parts for t in p])
-            rows.append(((ratio, ctx, vol), ss, tot))
-        pos = sum(1 for r in rows if r[2][3] > 0)
-        allpos = sum(1 for r in rows if all(x[3] > 0 for x in r[1]))
-        med = median(r[2][2] for r in rows) * 100
-        print(f"\n{LABEL[kind]} : {len(rows)} reglages. Positifs au total : {pos}. Positifs dans les 3 periodes : {allpos}. "
-              f"Taux de gain median : {med:.1f} %")
-        for (par, ss, tot) in sorted(rows, key=lambda r: -r[2][3])[:6]:
-            print(f"  {par} -> {ss[0][2]*100:.1f}/{ss[1][2]*100:.1f}/{ss[2][2]*100:.1f} % | {tot[0]} trades | {tot[3]:+.2f}p ({tot[3]*FCFA_PER_PIP:+.0f}F)")
-        for (par, ss, tot) in sorted(rows, key=lambda r: r[2][3])[:3]:
-            print(f"  pire: {par} -> {tot[2]*100:.1f} % | {tot[0]} trades | {tot[3]:+.2f}p")
+    print(f"\nJours de donnees (somme sur les paires) : majeures {days['maj']}, croisees {days['cro']}")
+    print("\n=== 1. SIGNAUX PAR JOUR ET QUALITE (majeures + croisees ensemble) ===")
+    print("reglage (ratio meche, fenetre creux, volatilite mini) | signaux/jour | gagnes par periode | total | borne | moy/trade | positions max en meme temps")
+    rows = []
+    for ratio in GRID_RATIO:
+        for ctx in GRID_CTX:
+            for vol in GRID_VOL:
+                parts = [res.get((ratio, ctx, vol, g)) for g in ("maj", "cro")]
+                parts = [p for p in parts if p]
+                folds = [[t for p in parts for t in p[f]] for f in range(F)]
+                ss = [summarize(x) for x in folds]
+                tot = summarize([t for x in folds for t in x])
+                nd = max(days["maj"] + days["cro"], 1)
+                # jours de calendrier moyens par paire
+                pairs_n = len(PAIRS)
+                per_day = tot[0] / (nd / pairs_n) if nd else 0
+                mx = max_concurrent(inter[(ratio, ctx, vol)])
+                rows.append(((ratio, ctx, vol), per_day, ss, tot, mx))
+    for (par, pd_, ss, tot, mx) in sorted(rows, key=lambda r: -r[1]):
+        flag = "OK" if all(x[2] > BREAK_EVEN for x in ss) and tot[2] > BREAK_EVEN else "  "
+        print(f"{flag} {par} | {pd_:.1f}/jour | {ss[0][2]*100:.1f}/{ss[1][2]*100:.1f}/{ss[2][2]*100:.1f} % | {tot[0]} trades | "
+              f"{tot[5]*100:.1f} % | {tot[3]:+.2f}p ({tot[3]*FCFA_PER_PIP:+.0f}F) | {mx} positions")
 
-    print("\n=== 2. PAIRE PAR PAIRE (reglage de base) ===")
-    for kind in GRID:
-        print(f"\n{LABEL[kind]} {BASE[kind]}")
-        for sym in PAIRS:
-            t = base_pair.get((kind, sym))
-            if t:
-                s = summarize(t)
-                print(f"  {sym}: {s[0]} trades | {s[2]*100:.1f} % | {s[3]:+.2f}p ({s[3]*FCFA_PER_PIP:+.0f}F)")
+    print("\n=== 2. MAJEURES SEULES contre CROISEES SEULES ===")
+    for par in sorted({(r[0]) for r in rows}):
+        line = []
+        for g, nm in (("maj", "majeures"), ("cro", "croisees")):
+            p = res.get(par + (g,))
+            if p:
+                s = summarize([t for x in p for t in x])
+                nd = max(days[g], 1)
+                npairs = len(MAJORS) if g == "maj" else len(CROSSES)
+                line.append(f"{nm}: {s[0] / (nd / npairs):.1f}/jour {s[2]*100:.1f} % {s[3]:+.2f}p")
+        print(f"{par} | " + " | ".join(line))
 
-    print("\n=== 3. MOIS PAR MOIS (reglage de base, mois avec 15 trades minimum) ===")
-    for kind in GRID:
-        ms = [(m, v) for m, v in sorted(base_month[kind].items()) if v[1] >= 15]
-        pos = sum(1 for m, v in ms if (v[0] / v[1]) * TP_PIPS - (1 - v[0] / v[1]) * SL_PIPS > 0)
-        print(f"\n{LABEL[kind]} : {pos} mois positifs sur {len(ms)}")
-        print("  " + " ".join(f"{m[2:]}:{v[0]/v[1]*100:.0f}%" for m, v in ms))
-
-    print("\n=== 4. SWAP (frais de nuit) ===")
-    for kind in GRID:
-        cross, tot, pips = base_roll[kind]
-        exp = pips / tot if tot else 0
-        share = cross / tot if tot else 0
-        print(f"{LABEL[kind]} : {share*100:.0f} % des trades passent la nuit (22h UTC). "
-              f"Gain moyen avant swap : {exp:+.2f} pip ({exp*FCFA_PER_PIP:+.0f} F). "
-              f"Frais de nuit maximum supportable par trade passant la nuit : "
-              f"{(exp*FCFA_PER_PIP/share if share else 0):.0f} F")
+    print("\n=== 3. CHAQUE PAIRE CROISEE (reglage de base 2.0, 10, 0.5) ===")
+    for sym, t in cross_base.items():
+        s = summarize(t)
+        print(f"  {sym}: {s[0]} trades | {s[2]*100:.1f} % | {s[3]:+.2f}p ({s[3]*FCFA_PER_PIP:+.0f}F)")
     print("\nFin.")
 
 
