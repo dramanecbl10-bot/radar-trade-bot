@@ -23,7 +23,7 @@ import urllib.request
 
 MAJORS = ["EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD"]
 CROSSES = ["EUR/JPY", "GBP/JPY", "EUR/GBP", "AUD/JPY", "CAD/JPY", "CHF/JPY", "EUR/CHF", "EUR/AUD"]
-PAIRS = MAJORS + CROSSES
+PAIRS = MAJORS
 CROSS_SPREAD = 1.5   # hypothese prudente : spread plus large sur les croisees (a verifier sur Exness)
 TP_PIPS = 20.0
 SL_PIPS = 32.0
@@ -198,23 +198,73 @@ def wick_signals(bars, at, rank, kind, ratio, ctx, vol_min, hours):
 
 WIN_START, WIN_END = 9, 22      # signaux seulement de 9h a 22h (heure UTC = heure du Burkina)
 
-GRID_RATIO = (1.5, 2.0)
-GRID_CTX = (5, 10)
-GRID_VOL = (0.0, 0.3, 0.5)
 WIN_START, WIN_END = 9, 22
+SETTINGS = {"strict (2.0, 10, 0.5)": (2.0, 10, 0.5), "un peu plus large (2.0, 10, 0.3)": (2.0, 10, 0.3)}
+TP_SETS = [(5, 10, 15), (8, 16, 24), (10, 20, 30), (15, 30, 45), (20, 40, 60), (10, 20, 40)]
+SLS = [10, 15, 20, 30, 40, 60]
+MODES = [("stop fixe", "fixed"), ("stop a l'entree apres l'objectif 1", "be"), ("stop suiveur (trailing)", "trail")]
+MAXBARS = 1500
 
 
-def max_concurrent(intervals):
-    ev = []
-    for a, b in intervals:
-        ev.append((a, 1))
-        ev.append((b, -1))
-    ev.sort(key=lambda x: (x[0], x[1]))
-    cur = mx = 0
-    for _, d in ev:
-        cur += d
-        mx = max(mx, cur)
-    return mx
+def run_scheme(bars, pip, sig, start, end, spread, tps, sl, mode):
+    o = [b[0] for b in bars]
+    h = [b[1] for b in bars]
+    l = [b[2] for b in bars]
+    s = spread * pip
+    trades = []
+    i = max(start, 1)
+    n = len(bars)
+    while i < min(end, n - 1):
+        side = sig[i]
+        if side == 0:
+            i += 1
+            continue
+        e = i + 1
+        px = o[e]
+        parts = [None, None, None]
+        tph = [False, False, False]
+        stop = float(sl)
+        end_idx = None
+        tp1_done = False
+        mfe = 0.0
+        for j in range(e, min(n, e + MAXBARS)):
+            eff = stop - mfe if mode == "trail" else stop      # perte (en pips) si le stop est touche
+            if side == 1:
+                stop_hit = l[j] <= px + s - eff * pip
+            else:
+                stop_hit = h[j] >= px - s + eff * pip
+            if stop_hit:
+                for k in range(3):
+                    if parts[k] is None:
+                        parts[k] = -eff
+                end_idx = j
+                break
+            for k in range(3):
+                if parts[k] is None:
+                    if side == 1:
+                        hit = h[j] >= px + s + tps[k] * pip
+                    else:
+                        hit = l[j] <= px - s - tps[k] * pip
+                    if hit:
+                        parts[k] = float(tps[k])
+                        tph[k] = True
+                        if k == 0:
+                            tp1_done = True
+            if all(p is not None for p in parts):
+                end_idx = j
+                break
+            if mode == "be" and tp1_done:
+                stop = 0.0
+            if mode == "trail":
+                if side == 1:
+                    mfe = max(mfe, (h[j] - (px + s)) / pip)
+                else:
+                    mfe = max(mfe, ((px - s) - l[j]) / pip)
+        if end_idx is None:
+            break
+        trades.append((e, sum(parts) / 3.0, tuple(tph), parts[0] <= 0 and parts[2] <= 0 and parts[1] <= 0 and all(p < 0 for p in parts), end_idx))
+        i = end_idx + 1
+    return trades
 
 
 def main():
@@ -222,83 +272,59 @@ def main():
     if not key:
         print("Cle TWELVE_DATA_KEY absente.")
         sys.exit(1)
-    print(f"Test de volume : marteau / etoile filante, signaux de {WIN_START}h a {WIN_END}h UTC. "
-          f"Seuil de rentabilite {BREAK_EVEN * 100:.1f} %. Spread : {SPREAD_PIPS:.1f} pip (majeures), {CROSS_SPREAD:.1f} pip (croisees).")
+    print(f"Test des niveaux de sortie : marteau, majeures, {WIN_START}h-{WIN_END}h UTC, spread {SPREAD_PIPS:.0f} pip. "
+          "Le gain est reparti en 3 parts egales (objectifs 1, 2 et 3).")
     F = 3
-    res = {}      # (ratio, ctx, vol, groupe) -> [trades par pli]
-    days = {"maj": 0, "cro": 0}
-    inter = {}    # (ratio, ctx, vol) -> intervalles (debut, fin)
-    cross_base = {}
+    store = {}
     for sym in PAIRS:
         keys, bars = fetch_pair(sym, key)
         if len(bars) < 3000:
             print(f"{sym}: {len(bars)} bougies, ignoree")
             continue
-        grp = "maj" if sym in MAJORS else "cro"
-        spread = SPREAD_PIPS if grp == "maj" else CROSS_SPREAD
         print(f"{sym}: {len(bars)} bougies de {keys[0]} a {keys[-1]}")
-        days[grp] += len({k[:10] for k in keys})
         pip = 0.01 if "JPY" in sym else 0.0001
-        h_, l_, c_ = [x[1] for x in bars], [x[2] for x in bars], [x[3] for x in bars]
-        at = atr(h_, l_, c_)
+        at = atr([x[1] for x in bars], [x[2] for x in bars], [x[3] for x in bars])
         rank = pct_rank_atr(at)
         hours = [int(k[11:13]) for k in keys]
         cuts = [int(len(bars) * k / F) for k in range(F + 1)]
-        for ratio in GRID_RATIO:
-            for ctx in GRID_CTX:
-                for vol in GRID_VOL:
-                    sig = wick_signals(bars, at, rank, "hammer", ratio, ctx, vol, hours)
-                    slot = res.setdefault((ratio, ctx, vol, grp), [[] for _ in range(F)])
-                    iv = inter.setdefault((ratio, ctx, vol), [])
-                    for f in range(F):
-                        tr = simulate(bars, pip, sig, cuts[f], cuts[f + 1], spread)
-                        slot[f] += tr
-                        for (e, win, nb) in tr:
-                            iv.append((keys[e], keys[min(e + nb - 1, len(keys) - 1)]))
-                    if (ratio, ctx, vol) == (2.0, 10, 0.5) and grp == "cro":
-                        cross_base[sym] = [t for f in range(F) for t in simulate(bars, pip, sig, cuts[f], cuts[f + 1], spread)]
+        for sname, (ratio, ctx, vol) in SETTINGS.items():
+            sig = wick_signals(bars, at, rank, "hammer", ratio, ctx, vol, hours)
+            for tps in TP_SETS:
+                for sl in SLS:
+                    for mname, mode in MODES:
+                        slot = store.setdefault((sname, tps, sl, mname), [[] for _ in range(F)])
+                        for f in range(F):
+                            for t in run_scheme(bars, pip, sig, cuts[f], cuts[f + 1], SPREAD_PIPS, tps, sl, mode):
+                                slot[f].append((keys[t[0]][:10], t[1], t[2], t[3]))
         time.sleep(PAUSE)
 
-    print(f"\nJours de donnees (somme sur les paires) : majeures {days['maj']}, croisees {days['cro']}")
-    print("\n=== 1. SIGNAUX PAR JOUR ET QUALITE (majeures + croisees ensemble) ===")
-    print("reglage (ratio meche, fenetre creux, volatilite mini) | signaux/jour | gagnes par periode | total | borne | moy/trade | positions max en meme temps")
-    rows = []
-    for ratio in GRID_RATIO:
-        for ctx in GRID_CTX:
-            for vol in GRID_VOL:
-                parts = [res.get((ratio, ctx, vol, g)) for g in ("maj", "cro")]
-                parts = [p for p in parts if p]
-                folds = [[t for p in parts for t in p[f]] for f in range(F)]
-                ss = [summarize(x) for x in folds]
-                tot = summarize([t for x in folds for t in x])
-                nd = max(days["maj"] + days["cro"], 1)
-                # jours de calendrier moyens par paire
-                pairs_n = len(PAIRS)
-                per_day = tot[0] / (nd / pairs_n) if nd else 0
-                mx = max_concurrent(inter[(ratio, ctx, vol)])
-                rows.append(((ratio, ctx, vol), per_day, ss, tot, mx))
-    for (par, pd_, ss, tot, mx) in sorted(rows, key=lambda r: -r[1]):
-        flag = "OK" if all(x[2] > BREAK_EVEN for x in ss) and tot[2] > BREAK_EVEN else "  "
-        print(f"{flag} {par} | {pd_:.1f}/jour | {ss[0][2]*100:.1f}/{ss[1][2]*100:.1f}/{ss[2][2]*100:.1f} % | {tot[0]} trades | "
-              f"{tot[5]*100:.1f} % | {tot[3]:+.2f}p ({tot[3]*FCFA_PER_PIP:+.0f}F) | {mx} positions")
-
-    print("\n=== 2. MAJEURES SEULES contre CROISEES SEULES ===")
-    for par in sorted({(r[0]) for r in rows}):
-        line = []
-        for g, nm in (("maj", "majeures"), ("cro", "croisees")):
-            p = res.get(par + (g,))
-            if p:
-                s = summarize([t for x in p for t in x])
-                nd = max(days[g], 1)
-                npairs = len(MAJORS) if g == "maj" else len(CROSSES)
-                line.append(f"{nm}: {s[0] / (nd / npairs):.1f}/jour {s[2]*100:.1f} % {s[3]:+.2f}p")
-        print(f"{par} | " + " | ".join(line))
-
-    print("\n=== 3. CHAQUE PAIRE CROISEE (reglage de base 2.0, 10, 0.5) ===")
-    for sym, t in cross_base.items():
-        s = summarize(t)
-        print(f"  {sym}: {s[0]} trades | {s[2]*100:.1f} % | {s[3]:+.2f}p ({s[3]*FCFA_PER_PIP:+.0f}F)")
-    print("\nFin.")
+    for sname in SETTINGS:
+        print(f"\n=== REGLAGE {sname} ===")
+        print("objectifs | perte | gestion | trades | gain moyen par signal (periodes 1/2/3) | objectif1 / 2 / 3 atteints | perte totale | jours gagnants")
+        rows = []
+        for (sn, tps, sl, mname), parts in store.items():
+            if sn != sname:
+                continue
+            allt = [t for p in parts for t in p]
+            if not allt:
+                continue
+            n = len(allt)
+            avg = [sum(t[1] for t in p) / len(p) if p else 0 for p in parts]
+            tot = sum(t[1] for t in allt) / n
+            hit = [sum(1 for t in allt if t[2][k]) / n for k in range(3)]
+            full_loss = sum(1 for t in allt if t[3]) / n
+            byday = {}
+            for t in allt:
+                byday[t[0]] = byday.get(t[0], 0) + t[1]
+            win_days = sum(1 for v in byday.values() if v > 0) / len(byday)
+            ok = all(a > 0 for a in avg)
+            rows.append((tot, ok, tps, sl, mname, n, avg, hit, full_loss, win_days))
+        nok = sum(1 for r in rows if r[1])
+        print(f"{len(rows)} combinaisons, dont {nok} positives dans les 3 periodes (marquees OK). Les 15 meilleures :")
+        for (tot, ok, tps, sl, mname, n, avg, hit, fl, wd) in sorted(rows, key=lambda r: -r[0])[:15]:
+            print(f"{'OK' if ok else '  '} {tps} | -{sl} | {mname} | {n} | {tot:+.2f}p ({avg[0]:+.2f}/{avg[1]:+.2f}/{avg[2]:+.2f}) | "
+                  f"{hit[0]*100:.0f}/{hit[1]*100:.0f}/{hit[2]*100:.0f} % | {fl*100:.0f} % | {wd*100:.0f} %")
+    print("\nOK = gain moyen positif dans les 3 periodes. Fin.")
 
 
 if __name__ == "__main__":
