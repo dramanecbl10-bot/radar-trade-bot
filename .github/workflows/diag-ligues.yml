@@ -1,0 +1,53 @@
+name: Diagnostic ligues manquantes
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Chercher les ligues dans ESPN
+        run: |
+          python3 - <<'PY'
+          import json, re, urllib.request, concurrent.futures as cf
+
+          UA = {"User-Agent": "Mozilla/5.0"}
+          CHERCHE = ["pol", "cro", "hrv", "ekstra", "hnl", "egy", "egypt", "moroc", "botola", "tunis", "alger", "k league", "korea",
+                     "ukrain", "portug", "segunda", "saudi", "ksa", "swiss", "czech", "roman", "serb", "hung", "bulgar", "israel", "cyprus"]
+
+          def get(url):
+              req = urllib.request.Request(url, headers=UA)
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  return json.loads(r.read().decode())
+
+          lst = get("https://sports.core.api.espn.com/v2/sports/soccer/leagues?limit=500")
+          slugs = []
+          for it in lst.get("items", []):
+              m = re.search(r"/leagues/([^/?]+)", it.get("$ref", ""))
+              if m:
+                  slugs.append(m.group(1))
+          print("Ligues dans la liste ESPN :", len(slugs))
+
+          def nom(sl):
+              try:
+                  d = get(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{sl}/scoreboard")
+                  return sl, ((d.get("leagues") or [{}])[0] or {}).get("name", "?")
+              except Exception as e:
+                  return sl, "(erreur " + type(e).__name__ + ")"
+
+          with cf.ThreadPoolExecutor(8) as ex:
+              res = sorted(ex.map(nom, slugs))
+
+          print("\n===== TOUTES LES LIGUES (slug = nom) =====")
+          for sl, n in res:
+              print(f"{sl} = {n}")
+
+          print("\n===== RÉSULTAT : ligues cherchées =====")
+          for sl, n in res:
+              t = (sl + " " + n).lower()
+              if any(k in t for k in CHERCHE):
+                  print(f"TROUVÉ  {sl} = {n}")
+          print("\nFin du diagnostic.")
+          PY
