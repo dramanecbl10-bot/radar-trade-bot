@@ -1,0 +1,58 @@
+name: Recap ligues ajoutees
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Lister les ligues ajoutees
+        run: |
+          python3 - <<'PY'
+          import json, re, urllib.request, concurrent.futures as cf
+
+          UA = {"User-Agent": "Mozilla/5.0"}
+          BOT = set("""eng.1 eng.2 eng.3 eng.4 eng.fa eng.league_cup esp.1 esp.2 esp.copa_del_rey ita.1 ita.2 ita.coppa_italia ger.1 ger.2 ger.dfb_pokal fra.1 fra.2 fra.coupe_de_france ned.1 ned.2 por.1 por.2 bel.1 tur.1 sco.1 sco.2 gre.1 den.1 sui.1 aut.1 rus.1 ukr.1 pol.1 cze.1 cro.1 rou.1 swe.1 nor.1 uefa.champions uefa.europa uefa.europa.conf uefa.nations bra.1 bra.2 arg.1 arg.2 col.1 chi.1 uru.1 ecu.1 per.1 par.1 usa.1 mex.1 mex.2 conmebol.libertadores conmebol.sudamericana sau.1 rsa.1 egy.1 mar.1 tun.1 alg.1 jpn.1 kor.1 chn.1 aus.1 ind.1 caf.champions afc.champions""".split())
+          EXCL_SLUG = ['(^|\\.)w(\\.|$)', 'women', 'nwsl', 'fem', 'friendl', '(^|[._])u-?\\d{2}', 'youth', 'junior', 'reserve', 'juvenil', 'olympic', '\\.2\\.?res', '(^|\\.)b(\\.|$)']
+          EXCL_NOM = ['women', 'nwsl', 'f[ée]min', 'femenin', '\\bfrauen\\b', '\\(w\\)', '\\bw-league\\b', 'friendl', 'amical', 'amistos', '\\bu-?(1[5-9]|2[0-3])\\b', 'under[ -]?\\d{2}', 'youth', 'junior', 'reserve', 'r[ée]serve', 'juvenil', 'olympic', '\\bsub-?\\d{2}\\b']
+
+          def get(url):
+              req = urllib.request.Request(url, headers=UA)
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  return json.loads(r.read().decode())
+
+          def exclue(sl, nm=""):
+              if sl and any(re.search(m, sl.lower()) for m in EXCL_SLUG):
+                  return True
+              if nm and any(re.search(m, nm.lower()) for m in EXCL_NOM):
+                  return True
+              return False
+
+          lst = get("https://sports.core.api.espn.com/v2/sports/soccer/leagues?limit=500")
+          slugs = []
+          for it in lst.get("items", []):
+              m = re.search(r"/leagues/([^/?]+)", it.get("$ref", ""))
+              if m:
+                  slugs.append(m.group(1))
+
+          def nom(sl):
+              try:
+                  d = get(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{sl}/scoreboard")
+                  return sl, ((d.get("leagues") or [{}])[0] or {}).get("name", sl)
+              except Exception:
+                  return sl, sl
+
+          nouvelles = [s for s in slugs if s not in BOT and not exclue(s)]
+          with cf.ThreadPoolExecutor(8) as ex:
+              res = sorted(ex.map(nom, nouvelles))
+          res = [(s, n) for s, n in res if not exclue(s, n)]
+          print("NOUVELLES LIGUES AJOUTEES :", len(res))
+          groupes = {}
+          for s, n in res:
+              groupes.setdefault(s.split(".")[0], []).append(n)
+          for k in sorted(groupes):
+              print(k.upper() + " : " + " | ".join(groupes[k]))
+          print("Fin.")
+          PY
