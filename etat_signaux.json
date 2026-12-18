@@ -8,14 +8,27 @@
    "ref_price": 0.86693,
    "parts": [
     15.0,
-    null,
+    30.0,
     null
    ],
-   "last_checked": "2026-12-18 15:00:00"
+   "last_checked": "2026-12-18 15:30:00"
+  },
+  {
+   "pair": "EUR/USD",
+   "side": 1,
+   "signal_time": "2026-12-18 15:30:00",
+   "entry_time": "2026-12-18 16:00:00",
+   "ref_price": 1.06794,
+   "parts": [
+    null,
+    null,
+    null
+   ]
   }
  ],
  "seen": [
   "USD/CHF|2026-12-16 09:00:00",
-  "USD/CHF|2026-12-17 20:30:00"
+  "USD/CHF|2026-12-17 20:30:00",
+  "EUR/USD|2026-12-18 15:30:00"
  ]
 }
