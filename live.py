@@ -5,6 +5,13 @@ Methode testee : marteau / etoile filante, en forte volatilite, signaux de 9h a 
 Objectifs 15 / 30 / 45 pips (3 parts egales), perte 60 pips (stop fixe), spread compte = 1 pip.
 Meme logique que le test historique.
 
+Regles de cloture d'un signal (comptees en heures de marche ouvert) :
+  - TP3 atteint : SUCCES immediat.
+  - stop touche : ECHEC immediat (parts restantes a -60 pips).
+  - a 24 h : si au moins un TP a ete atteint (stop non touche) -> SUCCES, le reste est ferme au prix du marche.
+  - a 24 h sans aucun TP ni stop : le signal continue 24 h de plus ; a 48 h -> NEUTRE (ferme au prix du marche).
+  - si un TP est atteint pendant ces 24 h supplementaires -> SUCCES, ferme au prix du marche.
+
 Secrets lus dans l'environnement (jamais affiches) :
   TWELVE_DATA_KEY  cle Twelve Data
   NTFY_TOPIC       nom (secret) du canal de notification ntfy.sh
@@ -26,6 +33,9 @@ WIN_START, WIN_END = 9, 22
 BARS = 800
 STATE_FILE = "etat_signaux.json"
 HISTORY_FILE = "historique.csv"
+H1, H2 = 24, 48                   # heures de marche : 1re cloture, cloture finale
+HISTORY_HEAD = ["paire", "sens", "heure_signal_utc", "prix_ref", "tp1", "tp2", "tp3", "stop_touche",
+                "pips_moyens", "heure_fin_utc", "statut", "cloture"]
 
 
 def pip_of(sym):
@@ -96,6 +106,42 @@ def signal_at(bars, keys, i):
     return 0
 
 
+# ----------------------------------------------------- heures de marche
+def market_open(t):
+    """Forex : ferme du vendredi 22h au dimanche 22h (UTC)."""
+    wd = t.weekday()
+    if wd == 5:
+        return False
+    if wd == 4 and t.hour >= 22:
+        return False
+    if wd == 6 and t.hour < 22:
+        return False
+    return True
+
+
+def add_market_hours(start, hours):
+    """Ajoute des heures de marche ouvert (le week-end ne compte pas)."""
+    t, left = start, hours * 60
+    while left > 0:
+        if market_open(t):
+            left -= 30
+        t += dt.timedelta(minutes=30)
+    return t
+
+
+def ensure_deadlines(sg):
+    if "d1" not in sg or "d2" not in sg:
+        e = parse(sg["entry_time"])
+        sg["d1"] = add_market_hours(e, H1).strftime("%Y-%m-%d %H:%M:%S")
+        sg["d2"] = add_market_hours(e, H2).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def market_pips(sg, close_px):
+    """Gain (ou perte) en pips d'une position fermee au prix du marche, spread compte."""
+    sgn = 1 if sg["side"] == 1 else -1
+    return sgn * (close_px - sg["ref_price"]) / pip_of(sg["pair"]) - SPREAD_PIPS
+
+
 def advance(sg, keys, bars):
     """Fait avancer un signal ouvert avec les bougies fermees depuis le dernier controle.
     Meme logique que le test : stop verifie d'abord (cas prudent), puis les objectifs."""
@@ -104,10 +150,11 @@ def advance(sg, keys, bars):
     px = sg["ref_price"]
     parts = sg["parts"]
     events = []
+    ensure_deadlines(sg)
     for k_, b in zip(keys, bars):
         if k_ < sg["entry_time"] or k_ <= sg.get("last_checked", ""):
             continue
-        _, h, l, _ = b
+        _, h, l, c = b
         if sg["side"] == 1:
             stop_hit = l <= px + s - SL_PIPS * pip
         else:
@@ -119,6 +166,7 @@ def advance(sg, keys, bars):
                     parts[k] = -float(SL_PIPS)
             events.append(("stop", k_))
             sg["end_time"] = k_
+            sg["statut"], sg["cloture"] = "echec", "stop"
             break
         for k in range(3):
             if parts[k] is None:
@@ -131,6 +179,18 @@ def advance(sg, keys, bars):
                     events.append((f"tp{k + 1}", k_))
         if all(p is not None for p in parts):
             sg["end_time"] = k_
+            sg["statut"], sg["cloture"] = "succes", "tp3"
+            break
+        bar_end = (parse(k_) + dt.timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+        hit_any = any(p is not None and p > 0 for p in parts)
+        if (bar_end >= sg["d1"] and hit_any) or bar_end >= sg["d2"]:
+            mp = market_pips(sg, c)          # le reste est ferme au prix du marche
+            for k in range(3):
+                if parts[k] is None:
+                    parts[k] = round(mp, 1)
+            sg["end_time"] = k_
+            sg["statut"], sg["cloture"] = ("succes", "24h") if hit_any else ("neutre", "48h")
+            events.append(("close", k_))
             break
     return events
 
@@ -164,13 +224,108 @@ def save_state(st):
         json.dump(st, f, ensure_ascii=False, indent=1)
 
 
+def migrate_history():
+    """Ajoute les colonnes statut / cloture aux anciennes lignes (sans rien perdre)."""
+    if not os.path.exists(HISTORY_FILE):
+        return
+    with open(HISTORY_FILE, newline="", encoding="utf-8") as f:
+        rows = list(csv.reader(f))
+    if not rows or "statut" in rows[0]:
+        return
+    out = [HISTORY_HEAD]
+    for r in rows[1:]:
+        if len(r) < 10:
+            continue
+        stop, tp1, tp3 = r[7] == "oui", r[4] == "oui", r[6] == "oui"
+        statut = "echec" if stop else ("succes" if tp1 else "neutre")
+        cloture = "stop" if stop else ("tp3" if tp3 else "ancien")
+        out.append(r[:10] + [statut, cloture])
+    with open(HISTORY_FILE, "w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows(out)
+
+
 def log_history(row):
+    migrate_history()
     new = not os.path.exists(HISTORY_FILE)
     with open(HISTORY_FILE, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if new:
-            w.writerow(["paire", "sens", "heure_signal_utc", "prix_ref", "tp1", "tp2", "tp3", "stop_touche", "pips_moyens", "heure_fin_utc"])
+            w.writerow(HISTORY_HEAD)
         w.writerow(row)
+
+
+# --------------------------------------------------------- bilans du jour
+def day_bucket(st, now):
+    d = now.strftime("%Y-%m-%d")
+    j = st.get("jour")
+    if not j or j.get("date") != d:
+        j = {"date": d, "signaux": 0, "tp1": 0, "tp2": 0, "tp3": 0, "stops": 0,
+             "succes": 0, "echec": 0, "neutre": 0, "pips": 0.0}
+        st["jour"] = j
+    return j
+
+
+def summary_text(st, now):
+    j = day_bucket(st, now)
+    lines = [f"Bilan du {now.strftime('%d/%m/%Y')} (compte DEMO)",
+             f"Signaux du jour : {j['signaux']}",
+             f"Objectifs : TP1 {j['tp1']} | TP2 {j['tp2']} | TP3 {j['tp3']} | stops {j['stops']}",
+             f"Signaux fermes aujourd'hui : {j['succes']} succes, {j['echec']} echec(s), {j['neutre']} neutre(s)"
+             f" ({j['pips']:+.1f} pips moyens cumules)",
+             f"Signaux encore en cours : {len(st['open'])}"]
+    for sg in st["open"]:
+        locked = sum(p for p in sg["parts"] if p is not None)
+        closed = sum(1 for p in sg["parts"] if p is not None)
+        lines.append(f"  - {sg['pair']} {'achat' if sg['side'] == 1 else 'vente'} : {closed}/3 positions fermees, "
+                     f"{locked:+.0f} pips verrouilles")
+    lines.append("Rappel : essai en compte DEMO, pas un conseil financier.")
+    return "\n".join(lines)
+
+
+def week_text(now):
+    if not os.path.exists(HISTORY_FILE):
+        return None
+    iso = now.isocalendar()[:2]
+    rows = []
+    with open(HISTORY_FILE, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            try:
+                if parse(r["heure_fin_utc"]).isocalendar()[:2] == iso:
+                    rows.append(r)
+            except (KeyError, ValueError):
+                pass
+    n = len(rows)
+    if n == 0:
+        return f"Semaine {iso[1]} : aucun signal ferme cette semaine."
+    st_ = lambda k: sum(1 for r in rows if r.get("statut") == k)
+    tp = lambda k: sum(1 for r in rows if r.get(k) == "oui")
+    pips = sum(float(r["pips_moyens"]) for r in rows)
+    return "\n".join([
+        f"Rapport de la semaine {iso[1]} (compte DEMO)",
+        f"Signaux fermes : {n} -> {st_('succes')} succes, {st_('echec')} echec(s), {st_('neutre')} neutre(s)",
+        f"TP1 atteint : {tp('tp1')}/{n} | TP2 : {tp('tp2')}/{n} | TP3 : {tp('tp3')}/{n} | stops : {tp('stop_touche')}/{n}",
+        f"Pips moyens cumules : {pips:+.1f}",
+        "Test passe pour comparer : TP1 atteint ~83 %, perte totale ~17 %.",
+        "Attention : avec si peu de signaux, aucune conclusion fiable (il en faut au moins 100)."])
+
+
+def maybe_summaries(st, now, topic):
+    if now.weekday() >= 5 or now.hour < WIN_END:
+        return 0
+    sent = 0
+    today = now.strftime("%Y-%m-%d")
+    if st.get("resume_date") != today:
+        st["resume_date"] = today
+        notify(topic, "Bilan du jour RADAR TRADE", summary_text(st, now), "bar_chart", "low")
+        sent += 1
+    wk = "%d-W%02d" % now.isocalendar()[:2]
+    if now.weekday() == 4 and st.get("hebdo") != wk:
+        txt = week_text(now)
+        if txt:
+            st["hebdo"] = wk
+            notify(topic, "Rapport de la semaine RADAR TRADE", txt, "memo", "default")
+            sent += 1
+    return sent
 
 
 def process_pair(sym, keys, bars, st, now, topic):
@@ -185,23 +340,46 @@ def process_pair(sym, keys, bars, st, now, topic):
             continue
         evs = advance(sg, keys, bars)
         side_txt = "achat" if sg["side"] == 1 else "vente"
+        jr = day_bucket(st, now)
         for name, when in evs:
+            moy = sum(p for p in sg["parts"] if p is not None) / 3
             if name == "stop":
-                left = [i + 1 for i, p in enumerate(sg["parts"]) if p is not None and p < 0]
-                out.append((f"Stop {sym}", f"STOP touche : {sym} {side_txt} du {sg['signal_time']} UTC. "
-                            f"-{SL_PIPS} pips sur les parts restantes.", "x"))
+                jr["stops"] += 1
+                done = [p for p in sg["parts"] if p is not None and p > 0]
+                out.append((f"STOP touche {sym}",
+                            f"STOP touche : {sym} {side_txt} du {sg['signal_time']} UTC.\n"
+                            f"Resultat : ECHEC ({moy:+.1f} pips en moyenne sur les 3 positions).\n"
+                            f"Positions deja gagnantes avant le stop : {len(done)}. "
+                            f"Ferme ce qui reste ouvert.", "rotating_light,x", "urgent"))
+            elif name == "close":
+                if sg["statut"] == "succes":
+                    out.append((f"Signal cloture {sym}",
+                                f"{sym} {side_txt} du {sg['signal_time']} UTC cloture apres 24 h : SUCCES "
+                                f"(au moins un TP atteint, stop non touche). "
+                                f"Pips moyens : {moy:+.1f}. Ferme ce qui reste ouvert.", "white_check_mark", "default"))
+                else:
+                    out.append((f"Signal neutre {sym}",
+                                f"{sym} {side_txt} du {sg['signal_time']} UTC cloture apres 48 h : NEUTRE "
+                                f"(aucun TP, stop non touche). Pips moyens : {moy:+.1f}. "
+                                f"Ferme la position si elle est encore ouverte.", "zzz", "default"))
             else:
                 k = int(name[2]) - 1
+                jr[name] += 1
+                extra = " SUCCES : signal termine, ferme tout." if name == "tp3" else ""
                 out.append((f"{name.upper()} {sym}", f"{name.upper()} atteint : {sym} {side_txt} du "
-                            f"{sg['signal_time']} UTC (+{TPS[k]} pips).", "white_check_mark"))
+                            f"{sg['signal_time']} UTC (+{TPS[k]} pips).{extra}", "white_check_mark",
+                            "high" if name == "tp3" else "default"))
         if "end_time" in sg:
             if sg["end_time"] == keys[-1]:
                 just_closed = True
             p = sg["parts"]
+            jr[sg["statut"]] += 1
+            jr["pips"] += sum(p) / 3
             log_history([sym, "ACHAT" if sg["side"] == 1 else "VENTE", sg["signal_time"],
                          fmt(sym, sg["ref_price"]),
                          "oui" if p[0] > 0 else "non", "oui" if p[1] > 0 else "non", "oui" if p[2] > 0 else "non",
-                         "oui" if min(p) < 0 else "non", f"{sum(p) / 3:.1f}", sg["end_time"]])
+                         "oui" if sg["cloture"] == "stop" else "non", f"{sum(p) / 3:.1f}", sg["end_time"],
+                         sg["statut"], sg["cloture"]])
         else:
             still.append(sg)
     st["open"] = still
@@ -228,15 +406,19 @@ def process_pair(sym, keys, bars, st, now, topic):
     tps_px = [ref + sgn * (s + tp * pip) for tp in TPS]
     sl_px = ref + sgn * (s - SL_PIPS * pip)
     word = "ACHAT" if side == 1 else "VENTE"
+    ensure_deadlines(sg)
+    day_bucket(st, now)["signaux"] += 1
     txt = (f"{word} {sym} (compte DEMO)\n"
-           f"Prix repere : {fmt(sym, ref)}\n"
-           f"TP1 : +{TPS[0]} pips (vers {fmt(sym, tps_px[0])})\n"
-           f"TP2 : +{TPS[1]} pips (vers {fmt(sym, tps_px[1])})\n"
-           f"TP3 : +{TPS[2]} pips (vers {fmt(sym, tps_px[2])})\n"
-           f"STOP : -{SL_PIPS} pips (vers {fmt(sym, sl_px)})\n"
-           f"Regle les pips depuis TON prix d'ouverture. Tu choisis ton lot.\n"
-           f"Signal de la bougie {keys[i][11:16]} UTC, envoye avec {max(delay, 0)} min de retard.")
-    out.append((f"Signal {sym}", txt, "chart_with_upwards_trend" if side == 1 else "chart_with_downwards_trend"))
+           f"Entree (prix repere) : {fmt(sym, ref)}\n"
+           f"TP1 {fmt(sym, tps_px[0])} (+{TPS[0]}) | TP2 {fmt(sym, tps_px[1])} (+{TPS[1]}) | "
+           f"TP3 {fmt(sym, tps_px[2])} (+{TPS[2]})\n"
+           f"STOP {fmt(sym, sl_px)} (-{SL_PIPS})\n"
+           f"A faire : 3 positions egales, regle les pips depuis TON prix d'ouverture.\n"
+           f"Si ce signal a plus de 15 min ({max(delay, 0)} min de retard ici) ou si le prix a bouge de plus de "
+           f"3 pips, mieux vaut passer.\n"
+           f"Cloture automatique : TP3 = succes, stop = echec ; sinon bilan a 24 h (48 h si rien).")
+    out.append((f"{word} {sym}", txt,
+                "chart_with_upwards_trend" if side == 1 else "chart_with_downwards_trend", "high"))
     return out
 
 
@@ -266,12 +448,13 @@ def main():
         if len(bars) < 600:
             print(f"{sym}: pas assez de bougies ({len(bars)})")
             continue
-        for title, text, tags in process_pair(sym, keys, bars, st, now, topic):
+        for title, text, tags, prio in process_pair(sym, keys, bars, st, now, topic):
             print(title + " : " + text.replace("\n", " | "))
-            notify(topic, title, text, tags)
+            notify(topic, title, text, tags, prio)
             sent += 1
         if n < len(PAIRS) - 1:
             time.sleep(10)                 # limite gratuite : 8 requetes par minute (ici 6 par minute)
+    sent += maybe_summaries(st, now, topic)
     save_state(st)
     print(f"Termine. {sent} message(s). {len(st['open'])} signal(aux) ouvert(s).")
 
