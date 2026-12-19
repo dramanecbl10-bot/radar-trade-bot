@@ -1,5 +1,5 @@
 // Cache minimal : seulement la coquille de l'application. Les données viennent toujours du réseau.
-const CACHE = "radar-trade-v3";
+const CACHE = "radar-trade-v5";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {

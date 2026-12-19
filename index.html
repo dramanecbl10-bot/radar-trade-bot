@@ -46,6 +46,34 @@ button{font-family:inherit;cursor:pointer}
 .lv .px small{color:var(--mut);font-weight:500;font-size:12.5px;margin-left:4px}
 .lv .st{font-size:12.5px;color:var(--mut);text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:5px}
 .lv .st.ok{color:var(--green);font-weight:700}
+.live-chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--amber);border:1px solid rgba(251,191,36,.45);border-radius:99px;padding:2px 9px;margin-top:8px}
+.live-chip i{width:7px;height:7px;border-radius:50%;background:var(--amber);display:inline-block;animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+.prog{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:16px}
+.prog span{height:6px;border-radius:99px;background:var(--line)}
+.prog span.on{background:var(--green)}
+.prog span.loss{background:var(--red)}
+.sum{margin-top:12px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:13.5px;line-height:1.6;color:#c7d3ee}
+.sum b{color:var(--txt)}
+.sum .pos{color:var(--green);font-weight:700}
+.sum .neg{color:var(--red);font-weight:700}
+.sum .rg{display:flex;justify-content:space-between;gap:10px;color:var(--mut);font-size:12.5px;margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}
+.chip.st-ok{background:rgba(52,211,153,.16);color:var(--green)}
+.chip.st-ko{background:rgba(244,63,94,.16);color:var(--red)}
+.chip.st-ne{background:rgba(251,191,36,.14);color:var(--amber)}
+.late,.soon{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px;margin:8px 0 0 8px}
+.soon{background:rgba(52,211,153,.14);color:var(--green)}
+.late{background:rgba(139,155,184,.14);color:var(--mut)}
+.dl{font-size:12.5px;color:var(--mut);margin-top:8px;display:flex;align-items:center;gap:6px}
+.today{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.today .kpi{padding:10px 8px;text-align:center}
+.today .kpi .v{font-size:19px}
+.today .kpi .l{font-size:11px;margin-top:2px}
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+.tbl th{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;text-align:right;padding:0 0 8px;font-weight:700}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.tbl td{padding:8px 0;border-top:1px solid var(--line);text-align:right}
+.tbl .pos{color:var(--green);font-weight:700}.tbl .neg{color:var(--red);font-weight:700}
 .note{font-size:13px;color:var(--mut);line-height:1.55;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .note b{color:#c7d3ee}
 .empty{text-align:center;color:var(--mut);padding:30px 18px;line-height:1.6;font-size:14px}
@@ -148,7 +176,9 @@ function parseCsv(txt){
     return {
       pair: o.paire, side: o.sens, signal: o.heure_signal_utc, ref: parseFloat(o.prix_ref),
       tp: [o.tp1==="oui", o.tp2==="oui", o.tp3==="oui"], stop: o.stop_touche==="oui",
-      pips: parseFloat(o.pips_moyens), end: o.heure_fin_utc
+      pips: parseFloat(o.pips_moyens), end: o.heure_fin_utc,
+      statut: o.statut || (o.stop_touche==="oui" ? "echec" : o.tp1==="oui" ? "succes" : "neutre"),
+      cloture: o.cloture || (o.stop_touche==="oui" ? "stop" : o.tp3==="oui" ? "tp3" : "ancien")
     };
   }).filter(r => r.pair && !isNaN(r.pips));
 }
@@ -190,9 +220,67 @@ function ageTxt(entry){
 function emptyBox(icon, title, text){
   return `<div class="card empty"><div class="b">${ic(icon, 26)}</div><strong>${title}</strong>${text}</div>`;
 }
+
+// ---- lot, FCFA, marché ouvert ----
+const num = k => parseFloat((ls.get(k)||"").replace(",", ".")) || 0;
+const myLot = () => num("rt_lot");
+const fxRate = () => num("rt_fx") || 600;
+function pipUsd(pair, px){                      // valeur d'un pip pour 1 lot, en dollars (estimation)
+  if (pair.endsWith("/USD")) return 10;
+  if (pair.includes("JPY")) return 1000/px;
+  return 10/px;                                 // USD/CHF, USD/CAD
+}
+function fcfa(pair, px, pips){ const l = myLot(); return l ? pips*l*pipUsd(pair, px)*fxRate() : null; }
+function fTxt(v){ return v === null ? "" : (v>=0?"+":"−") + Math.round(Math.abs(v)).toLocaleString("fr-FR") + " F"; }
+function marketOpen(t){                         // forex fermé du vendredi 22h au dimanche 22h (UTC)
+  const wd = t.getUTCDay(), h = t.getUTCHours();   // 0 = dimanche
+  if (wd === 6) return false;
+  if (wd === 5 && h >= 22) return false;
+  if (wd === 0 && h < 22) return false;
+  return true;
+}
+function addMarketHours(t0, hours){
+  let t = new Date(t0.getTime()), left = hours*60;
+  while (left > 0){ if (marketOpen(t)) left -= 30; t = new Date(t.getTime() + 30*60000); }
+  return t;
+}
+function deadlines(sg){
+  const e = parseUtc(sg.entry_time);
+  return [sg.d1 ? parseUtc(sg.d1) : addMarketHours(e, 24), sg.d2 ? parseUtc(sg.d2) : addMarketHours(e, 48)];
+}
+function inTxt(ms){
+  const m = Math.max(0, Math.round(ms/60000)), h = Math.floor(m/60);
+  return h >= 1 ? h + " h " + String(m%60).padStart(2,"0") : m + " min";
+}
+function whenTxt(d){
+  const j = ["dim.","lun.","mar.","mer.","jeu.","ven.","sam."][d.getUTCDay()];
+  return j + " " + String(d.getUTCHours()).padStart(2,"0") + ":" + String(d.getUTCMinutes()).padStart(2,"0");
+}
+const STAT = {succes: ["st-ok","Succès"], echec: ["st-ko","Échec"], neutre: ["st-ne","Neutre"]};
+const CLOT = {tp3: "TP3 atteint", stop: "Stop touché", "24h": "Clôturé à 24 h", "48h": "Clôturé à 48 h", ancien: ""};
+function todayBox(open){
+  const today = new Date().toISOString().slice(0,10);
+  const sigToday = open.filter(g => dayOf(g.entry_time) === today).length + HIST.filter(r => dayOf(r.signal) === today).length;
+  const closedToday = HIST.filter(r => dayOf(r.end) === today);
+  const pipsClosed = closedToday.reduce((a,r) => a + r.pips, 0);
+  const pipsOpen = open.reduce((a,g) => a + g.parts.filter(x => x !== null).reduce((x,y) => x + y, 0)/3, 0);
+  const tot = pipsClosed + pipsOpen;
+  const lot = myLot();
+  let f = 0;
+  if (lot){
+    f = closedToday.reduce((a,r) => a + fcfa(r.pair, r.ref, r.pips), 0)
+      + open.reduce((a,g) => a + fcfa(g.pair, g.ref_price, g.parts.filter(x => x !== null).reduce((x,y) => x + y, 0)/3), 0);
+  }
+  return `<div class="today">
+    <div class="kpi"><div class="v">${sigToday}</div><div class="l">signaux aujourd'hui</div></div>
+    <div class="kpi"><div class="v">${open.length}</div><div class="l">en cours</div></div>
+    <div class="kpi"><div class="v">${closedToday.length}</div><div class="l">fermés aujourd'hui</div></div>
+    <div class="kpi"><div class="v ${tot>=0?"pos":"neg"}">${(tot>=0?"+":"−") + Math.abs(tot).toFixed(1).replace(".", ",")}</div><div class="l">pips verrouillés${lot ? "<br>≈ " + fTxt(f) : ""}</div></div>
+  </div>`;
+}
 function renderSignals(){
   const open = (STATE.open || []).slice().sort((a,b) => b.entry_time.localeCompare(a.entry_time));
-  let h = "";
+  let h = todayBox(open);
   if (!open.length){
     h += emptyBox("radar", "Aucun signal en cours",
       "Le robot surveille 7 paires toutes les 15 minutes, de 9 h à 22 h, du lundi au vendredi.<br>Compte 1 à 2 signaux par jour en moyenne.");
@@ -206,12 +294,34 @@ function renderSignals(){
         <span class="st ${ok?"ok":""}">${ok ? ic("check",15) + "atteint" : "en attente"}</span>`);
     });
     lv.push(`<span class="n sl">STOP</span><span class="px">${fmtPx(sg.pair, L.sl)}<small>−${SL} pips</small></span><span class="st">fixe</span>`);
+    const closed = done.filter(x => x !== null), nOpen = 3 - closed.length;
+    const locked = closed.reduce((a,b) => a + b, 0);
+    const worst = (locked - SL*nOpen)/3, best = (locked + TPS[2]*nOpen)/3;
+    const ageMin = (Date.now() - parseUtc(sg.entry_time).getTime())/60000;
+    const timing = ageMin <= 15 ? `<span class="soon">${ic("clock",14)}Entrée encore possible · ${Math.max(0, Math.ceil(15-ageMin))} min</span>`
+                                : `<span class="late">${ic("clock",14)}Trop tard pour entrer</span>`;
+    const [D1, D2] = deadlines(sg), nowT = new Date();
+    const dl = nowT < D1 ? `Bilan à 24 h : ${whenTxt(D1)} UTC · dans ${inTxt(D1 - nowT)}`
+             : nowT < D2 ? `Prolongé : bilan final à 48 h : ${whenTxt(D2)} UTC · dans ${inTxt(D2 - nowT)}`
+             : "Clôture automatique en cours…";
+    const fl = fcfa(sg.pair, sg.ref_price, locked/3);
+    const prog = done.map(x => `<span class="${x===null?"":x>0?"on":"loss"}"></span>`).join("");
+    const sumBox = closed.length ? `<div class="sum">
+        <b>${closed.length} position${closed.length>1?"s":""} sur 3 déjà fermée${closed.length>1?"s":""}</b> · verrouillé :
+        <span class="${locked>=0?"pos":"neg"}">${pipsTxt(locked)}</span>${fl!==null ? ` (≈ ${fTxt(fl)} avec ton lot)` : ""}
+        <div class="rg"><span>Résultat final possible (moyenne par position)</span><span>${pipsTxt(worst)} à ${pipsTxt(best)}</span></div>
+      </div>` : `<div class="sum">Aucune position fermée pour l'instant.
+        <div class="rg"><span>Résultat final possible (moyenne par position)</span><span>${pipsTxt(-SL)} à ${pipsTxt(TPS[2])}</span></div></div>`;
     h += `<div class="card">
       <div class="row"><div><div class="pair">${esc(sg.pair)}</div>
-        <div class="meta">Entrée à ${hhmm(sg.entry_time)} · ${ageTxt(sg.entry_time)}</div></div>
+        <div class="meta">Entrée à ${hhmm(sg.entry_time)} · ${ageTxt(sg.entry_time)}</div>
+        <span class="live-chip"><i></i>EN COURS</span>${timing}</div>
         <span class="side ${buy?"buy":"sell"}">${ic(buy?"up":"down",16)}${buy?"ACHAT":"VENTE"}</span></div>
+      <div class="prog" aria-label="Positions fermées">${prog}</div>
+      <div class="dl">${ic("clock",14)}${dl}</div>
+      ${sumBox}
       <div class="lv">${lv.join("")}</div>
-      <div class="note">Règle les pips depuis <b>ton</b> prix d'ouverture ; le prix repère est celui du signal, et tu choisis ton lot. Si le signal a plus de 15 minutes ou si le prix a déjà bougé de plus de 3 pips, mieux vaut passer.</div>
+      <div class="note">Règle les pips depuis <b>ton</b> prix d'ouverture ; le prix repère est celui du signal, et tu choisis ton lot. Si le signal a plus de 15 minutes ou si le prix a déjà bougé de plus de 3 pips, mieux vaut passer. Clôture automatique : TP3 = succès, stop = échec ; sinon bilan à 24 h (48 h si rien).</div>
     </div>`;
   });
   h += `<div class="foot">Heures affichées : heure locale (UTC).<br>Essai en compte DÉMO. Ce ne sont pas des conseils financiers.</div>`;
@@ -235,12 +345,13 @@ function renderHistory(){
       <div class="row"><div style="display:flex;align-items:center;gap:10px">
         <span class="pair" style="font-size:17px">${esc(r.pair)}</span>
         <span class="side ${buy?"buy":"sell"}" style="padding:3px 9px 3px 7px;font-size:11px">${ic(buy?"up":"down",14)}${buy?"ACHAT":"VENTE"}</span></div>
-        <span class="pips ${win?"pos":"neg"}">${pipsTxt(r.pips)}</span></div>
+        <span class="pips ${win?"pos":"neg"}" style="text-align:right">${pipsTxt(r.pips)}${(() => { const f = fcfa(r.pair, r.ref, r.pips); return f === null ? "" : `<br><small style="font-size:12px;color:var(--mut);font-weight:600">≈ ${fTxt(f)}</small>`; })()}</span></div>
       <div class="chips">
+        <span class="chip ${STAT[r.statut][0]}">${STAT[r.statut][1]}</span>
         ${r.tp.map((x,i)=>`<span class="chip ${x?"on":""}">${x?ic("check",13):""}TP${i+1}</span>`).join("")}
         ${r.stop?`<span class="chip stop">STOP</span>`:""}
       </div>
-      <div class="t"><span>Signal ${hhmm(r.signal)} · fin ${hhmm(r.end)}</span><span>Repère ${r.pair.includes("JPY")?r.ref.toFixed(3):r.ref.toFixed(5)}</span></div>
+      <div class="t"><span>Signal ${hhmm(r.signal)} · fin ${hhmm(r.end)}${CLOT[r.cloture] ? " · " + CLOT[r.cloture] : ""}</span><span>Repère ${r.pair.includes("JPY")?r.ref.toFixed(3):r.ref.toFixed(5)}</span></div>
     </div>`;
   });
   $("#t-his").innerHTML = h;
@@ -262,44 +373,64 @@ function curve(vals){
 }
 function renderResults(){
   const n = HIST.length;
-  const lot = parseFloat((ls.get("rt_pipF")||"").replace(",", ".")) || 0;
+  const lot = myLot();
   let h = `<div class="warn">Essai en compte <b>DÉMO</b>. Quelques signaux ne prouvent rien : il en faut au moins 100 (4 à 8 semaines) avant de juger la méthode.</div>`;
   if (!n){
     h += emptyBox("bars", "Pas encore de résultats", "Ils s'afficheront dès le premier signal terminé.");
   } else {
-    const wins = HIST.filter(r=>r.pips>0).length, stops = HIST.filter(r=>r.stop).length;
+    const nb = k => HIST.filter(r => r.statut === k).length;
+    const wins = nb("succes"), losses = nb("echec"), neutres = nb("neutre");
+    const stops = HIST.filter(r => r.stop).length;
     const tot = HIST.reduce((a,r)=>a+r.pips,0), avg = tot/n;
     const hit = i => Math.round(100*HIST.filter(r=>r.tp[i]).length/n);
     const sorted = HIST.slice().sort((a,b)=>a.end.localeCompare(b.end));
     const byDay = {}; sorted.forEach(r => byDay[dayOf(r.end)] = (byDay[dayOf(r.end)]||0) + r.pips);
     const days = Object.values(byDay), dw = days.filter(v=>v>0).length;
     const best = Math.max(...HIST.map(r=>r.pips)), worst = Math.min(...HIST.map(r=>r.pips));
-    const f = v => lot ? `<div class="l">≈ ${Math.round(v*lot).toLocaleString("fr-FR")} F</div>` : "";
+    const totF = lot ? HIST.reduce((a,r) => a + fcfa(r.pair, r.ref, r.pips), 0) : null;
+    const f = totF === null ? "" : `<div class="l">≈ ${fTxt(totF)} avec ton lot de ${lot}</div>`;
     h += `<div class="grid">
       <div class="kpi wide"><div class="l" style="margin:0 0 4px">Gain total, tous signaux terminés</div>
-        <div class="v ${tot>=0?"pos":"neg"}" style="font-size:30px">${pipsTxt(tot)}</div>${f(tot)}
+        <div class="v ${tot>=0?"pos":"neg"}" style="font-size:30px">${pipsTxt(tot)}</div>${f}
         <div style="margin-top:12px">${curve(sorted.map(r=>r.pips))}</div></div>
       <div class="kpi"><div class="v">${n}</div><div class="l">signaux terminés</div></div>
-      <div class="kpi"><div class="v">${Math.round(100*wins/n)} %</div><div class="l">gagnants (${wins} sur ${n})</div></div>
+      <div class="kpi"><div class="v">${wins} · ${losses} · ${neutres}</div><div class="l">succès · échecs · neutres</div></div>
+      <div class="kpi"><div class="v">${Math.round(100*wins/n)} %</div><div class="l">de succès (neutres comptés)</div></div>
       <div class="kpi"><div class="v ${avg>=0?"pos":"neg"}">${pipsTxt(avg)}</div><div class="l">moyenne par signal</div></div>
-      <div class="kpi"><div class="v">${Math.round(100*stops/n)} %</div><div class="l">stop touché (${stops})</div></div>
       <div class="kpi"><div class="v">${hit(0)} %</div><div class="l">TP1 atteint</div></div>
       <div class="kpi"><div class="v">${hit(1)} % · ${hit(2)} %</div><div class="l">TP2 · TP3 atteints</div></div>
+      <div class="kpi"><div class="v">${Math.round(100*stops/n)} %</div><div class="l">stop touché (${stops})</div></div>
       <div class="kpi"><div class="v">${dw} / ${days.length}</div><div class="l">jours gagnants</div></div>
-      <div class="kpi"><div class="v">${best.toFixed(0)} / ${worst.toFixed(0)}</div><div class="l">meilleur / pire signal, en pips</div></div>
+      <div class="kpi wide"><div class="v">${best.toFixed(0)} / ${worst.toFixed(0)}</div><div class="l">meilleur / pire signal, en pips</div></div>
     </div>`;
+    // par paire
+    const byPair = {};
+    HIST.forEach(r => { const o = byPair[r.pair] = byPair[r.pair] || {n:0, ok:0, ko:0, ne:0, pips:0}; o.n++; o.pips += r.pips;
+      if (r.statut === "succes") o.ok++; else if (r.statut === "echec") o.ko++; else o.ne++; });
+    h += `<div class="h2">Par paire</div><div class="card"><table class="tbl"><tr><th>Paire</th><th>Signaux</th><th>S · É · N</th><th>Pips</th></tr>` +
+      Object.keys(byPair).sort().map(k => { const o = byPair[k];
+        return `<tr><td>${esc(k)}</td><td>${o.n}</td><td>${o.ok} · ${o.ko} · ${o.ne}</td><td class="${o.pips>=0?"pos":"neg"}">${pipsTxt(o.pips).replace(" pips","")}</td></tr>`; }).join("") + `</table></div>`;
+    // par jour (7 derniers jours)
+    const dayKeys = Object.keys(byDay).sort().reverse().slice(0, 7);
+    h += `<div class="h2">Par jour</div><div class="card"><table class="tbl"><tr><th>Jour</th><th>Fermés</th><th>Pips</th></tr>` +
+      dayKeys.map(k => { const c = HIST.filter(r => dayOf(r.end) === k).length;
+        return `<tr><td>${dayFr(k)}</td><td>${c}</td><td class="${byDay[k]>=0?"pos":"neg"}">${pipsTxt(byDay[k]).replace(" pips","")}</td></tr>`; }).join("") + `</table></div>`;
   }
-  h += `<div class="h2">Valeur d'un pip (facultatif)</div><div class="card">
-    <label for="pipF">Combien de F gagnes-tu par pip avec ton lot ? Sur Exness : gain en F divisé par le nombre de pips.</label>
-    <input id="pipF" inputmode="decimal" placeholder="ex. 120" value="${esc(ls.get("rt_pipF")||"")}">
-    <div class="note" style="margin-top:12px">Sert seulement à convertir les pips en F à l'écran. Rien n'est envoyé nulle part.</div></div>`;
+  h += `<div class="h2">Mon lot (facultatif)</div><div class="card">
+    <label for="lotIn">Ton lot total (réparti en 3 positions égales), par exemple 0.03 :</label>
+    <input id="lotIn" inputmode="decimal" placeholder="ex. 0.03" value="${esc(ls.get("rt_lot")||"")}">
+    <label for="fxIn" style="margin-top:12px">Taux du dollar en F CFA (modifiable) :</label>
+    <input id="fxIn" inputmode="decimal" placeholder="600" value="${esc(ls.get("rt_fx")||"")}">
+    <div class="note" style="margin-top:12px">Les montants en F sont des <b>estimations</b> (valeur d'un pip approximative, taux à ajuster, hors frais réels). Sert seulement à l'affichage : rien n'est envoyé nulle part.</div></div>`;
   h += `<div class="h2">La méthode</div><div class="card" style="font-size:13.5px;line-height:1.6;color:var(--mut)">
     <b style="color:var(--txt)">Marteau et étoile filante</b> sur 7 paires majeures (EUR/USD, GBP/USD, USD/JPY, USD/CHF, AUD/USD, USD/CAD, NZD/USD), bougies de 30 minutes, quand le marché est assez agité, de 9 h à 22 h.<br><br>
     <b style="color:var(--txt)">Objectifs</b> TP1 +15, TP2 +30, TP3 +45 pips (un tiers de la position chacun). <b style="color:var(--txt)">Stop</b> −60 pips, fixe. Le spread (1 pip) est compté.<br><br>
-    <b style="color:var(--txt)">Test sur le passé</b> (2,7 ans) : environ 83 % des signaux touchent TP1 et environ 17 % perdent tout. Le passé ne garantit rien : c'est cet essai en direct qui dira la vérité, et les pertes sont affichées comme les gains.</div>`;
+    <b style="color:var(--txt)">Clôture d'un signal</b> : TP3 atteint = <b style="color:var(--green)">succès</b>. Stop touché = <b style="color:var(--red)">échec</b>. Sinon, bilan à 24 h : au moins un TP atteint (stop non touché) = succès, le reste est fermé au prix du marché. Aucun TP ni stop à 24 h : le signal continue 24 h de plus, puis <b style="color:var(--amber)">neutre</b> s'il ne s'est rien passé. Les heures de week-end ne comptent pas. Les pips affichés restent les vrais pips, même pour un succès.<br><br>
+    <b style="color:var(--txt)">Test sur le passé</b> (2,7 ans, sans cette limite de durée) : environ 83 % des signaux touchent TP1 et environ 17 % perdent tout. Le passé ne garantit rien : c'est cet essai en direct qui dira la vérité, et les pertes sont affichées comme les gains.</div>`;
   $("#t-res").innerHTML = h;
-  const inp = $("#pipF");
-  if (inp) inp.addEventListener("change", () => { ls.set("rt_pipF", inp.value.trim()); renderResults(); });
+  const lotIn = $("#lotIn"), fxIn = $("#fxIn");
+  if (lotIn) lotIn.addEventListener("change", () => { ls.set("rt_lot", lotIn.value.trim()); render(); });
+  if (fxIn) fxIn.addEventListener("change", () => { ls.set("rt_fx", fxIn.value.trim()); render(); });
 }
 
 // ---- affichage ----
