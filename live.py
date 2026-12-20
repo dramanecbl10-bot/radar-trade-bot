@@ -246,8 +246,14 @@ def push_send(title, body):
                 _PUSH["subs"].remove(sub)
             else:
                 fail += 1
-        except Exception:  # noqa
+                try:
+                    txt = (e.response.text or "")[:150].replace("\n", " ") if e.response is not None else ""
+                except Exception:  # noqa
+                    txt = ""
+                print(f"push: refus du service (code {code}) {txt}")
+        except Exception as e:  # noqa
             fail += 1
+            print(f"push: erreur d'envoi ({type(e).__name__}) {str(e)[:150]}")
     print(f"push: {ok} envoye(s), {dead} supprime(s), {fail} echec(s)")
     return ok
 
