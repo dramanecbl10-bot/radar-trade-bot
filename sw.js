@@ -1,6 +1,6 @@
 // Cache minimal : seulement la coquille de l'application. Les données viennent toujours du réseau.
-const CACHE = "radar-trade-v6";
-const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const CACHE = "radar-trade-v7";
+const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "badge-96.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -30,7 +30,7 @@ self.addEventListener("push", e => {
     body: d.body || "",
     tag: d.tag || "radar-trade",
     icon: "icon-192.png",
-    badge: "icon-192.png",
+    badge: "badge-96.png",
     data: {url: d.url || "./"}
   }));
 });
