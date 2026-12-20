@@ -5,6 +5,11 @@ on:
     # lundi a vendredi, a H:02, H:17, H:32 et H:47 UTC, de 9h a 22h (le passage de :17 et :47 rattrape un retard eventuel)
     - cron: "2,17,32,47 9-22 * * 1-5"
   workflow_dispatch:
+    inputs:
+      test:
+        description: "Envoyer un message de test (ntfy et application)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -30,6 +35,7 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           TRADE_PUSH_SECRET: ${{ secrets.TRADE_PUSH_SECRET }}
+          SEND_TEST: ${{ inputs.test }}
         run: python live.py
       - name: Enregistrer l'historique
         run: |
