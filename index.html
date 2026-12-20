@@ -496,9 +496,7 @@ function alertUi(kind, busy){
     txt = "<b>Alertes sur ce téléphone</b>Reçois chaque nouveau signal, stop et bilan, même app fermée.";
     btn = '<button class="abtn pri" id="abtn" type="button">Activer</button>';
   } else if (kind === "on"){
-    cls += " on"; icon = ic("check", 20);
-    txt = "<b>Alertes activées</b>Tu seras prévenu à chaque signal.";
-    btn = '<button class="abtn" id="abtn" type="button">Désactiver</button>';
+    box.hidden = true; box.innerHTML = ""; return;
   } else if (kind === "denied"){
     txt = "<b>Alertes bloquées</b>Autorise les notifications pour RADAR TRADE dans les réglages du téléphone, puis reviens ici.";
   } else if (kind === "ios"){
@@ -512,7 +510,7 @@ function alertUi(kind, busy){
   const b = $("#abtn");
   if (b){
     if (busy){ b.disabled = true; b.textContent = "…"; }
-    b.addEventListener("click", kind === "on" ? disableAlerts : enableAlerts);
+    b.addEventListener("click", enableAlerts);
   }
 }
 async function alertInit(){
