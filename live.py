@@ -196,7 +196,68 @@ def advance(sg, keys, bars):
 
 
 # ------------------------------------------------------------ notification
+# --------------------------------------------------- alertes dans l'application (push)
+SB_URL = "https://kaucvlymoxpvkaalxqcf.supabase.co"
+SB_KEY = "sb_publishable_Hz1oB34u2DLlbmW2sAx71A_SmqoHe6o"   # cle publique (visible dans l'app)
+VAPID_SUB = "https://dramanecbl10-bot.github.io/radar-trade-bot/"
+_PUSH = {"subs": None}
+
+
+def _rpc(name, payload):
+    req = urllib.request.Request(
+        SB_URL + "/rest/v1/rpc/" + name, data=json.dumps(payload).encode("utf-8"),
+        headers={"apikey": SB_KEY, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode("utf-8") or "null")
+
+
+def push_send(title, body):
+    """Envoie l'alerte aux telephones abonnes. Ne fait jamais planter le robot."""
+    secret = os.environ.get("TRADE_PUSH_SECRET", "").strip()
+    priv = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
+    if not secret or not priv:
+        return 0
+    try:
+        from pywebpush import webpush, WebPushException
+    except Exception:  # noqa
+        print("push: module pywebpush absent")
+        return 0
+    try:
+        if _PUSH["subs"] is None:
+            _PUSH["subs"] = _rpc("get_trade_push_subscriptions", {"p_secret": secret}) or []
+    except Exception as e:  # noqa
+        print(f"push: liste des abonnes indisponible ({type(e).__name__})")
+        return 0
+    data = json.dumps({"title": title, "body": body[:300], "tag": "radar-trade"}, ensure_ascii=False)
+    ok = dead = fail = 0
+    for sub in list(_PUSH["subs"]):
+        try:
+            webpush(subscription_info=sub, data=data, vapid_private_key=priv,
+                    vapid_claims={"sub": VAPID_SUB}, ttl=3600, headers={"Urgency": "high"})
+            ok += 1
+        except WebPushException as e:
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            if code in (404, 410):
+                dead += 1
+                try:
+                    _rpc("remove_trade_push", {"p_secret": secret, "p_endpoint": sub.get("endpoint", "")})
+                except Exception:  # noqa
+                    pass
+                _PUSH["subs"].remove(sub)
+            else:
+                fail += 1
+        except Exception:  # noqa
+            fail += 1
+    print(f"push: {ok} envoye(s), {dead} supprime(s), {fail} echec(s)")
+    return ok
+
+
+# ------------------------------------------------------------ notification
 def notify(topic, title, body, tags="chart_with_upwards_trend", priority="default"):
+    try:
+        push_send(title, body)
+    except Exception as e:  # noqa
+        print(f"push impossible ({type(e).__name__})")
     if not topic:
         print("(pas de canal ntfy configure) " + title)
         return
