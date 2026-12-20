@@ -107,6 +107,14 @@ input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius
 .nt .p{padding:4px 16px;border-radius:999px;display:flex}
 .nt.on{color:var(--green)}
 .nt.on .p{background:var(--greenbg)}
+.alert{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.alert .ai{flex:none;width:38px;height:38px;border-radius:12px;background:var(--panel2);display:flex;align-items:center;justify-content:center;color:#c7d3ee}
+.alert.on .ai{color:#34d399}
+.alert .at{flex:1;min-width:0;font-size:13.5px;line-height:1.4;color:#c7d3ee}
+.alert .at b{display:block;color:var(--txt);font-size:14.5px}
+.abtn{flex:none;min-height:40px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-weight:700;font-size:13.5px}
+.abtn.pri{background:#2563eb;border-color:#2563eb;color:#fff}
+.abtn[disabled]{opacity:.6}
 </style>
 </head>
 <body>
@@ -117,6 +125,7 @@ input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius
   </div>
   <div class="body">
     <div><h1 class="title" id="ttl">Signaux</h1><div class="sub" id="maj">—</div></div>
+    <div id="alertBox" hidden></div>
     <section id="t-sig" class="tab on"></section>
     <section id="t-his" class="tab"></section>
     <section id="t-res" class="tab"></section>
@@ -144,6 +153,7 @@ const PATHS = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   up: '<path d="M4 16l6-6 4 4 6-7"/><path d="M15 7h5v5"/>',
   down: '<path d="M4 8l6 6 4-4 6 7"/><path d="M15 17h5v-5"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
 };
 const ic = (n, sz = 20) => `<svg class="ic" viewBox="0 0 24 24" width="${sz}" height="${sz}" aria-hidden="true">${PATHS[n]}</svg>`;
@@ -450,6 +460,7 @@ function go(t){
   document.querySelectorAll(".nt").forEach(x => x.classList.toggle("on", x.dataset.t === t));
   document.querySelectorAll(".tab").forEach(s => s.classList.toggle("on", s.id === "t-" + t));
   $("#ttl").textContent = TITLES[t];
+  $("#alertBox").style.display = (t === "sig") ? "" : "none";
   window.scrollTo(0,0);
 }
 document.querySelectorAll(".nt").forEach(b => { b.querySelector(".p").innerHTML = ic(b.querySelector(".p").dataset.ic, 24); b.addEventListener("click", () => go(b.dataset.t)); });
@@ -457,7 +468,86 @@ $("#btnrf").innerHTML = ic("refresh", 20);
 $("#btnrf").addEventListener("click", load);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 setInterval(load, 120000);
+
+// ---- alertes (notifications push) ----
+const SB_URL = "https://kaucvlymoxpvkaalxqcf.supabase.co";
+const SB_KEY = "sb_publishable_Hz1oB34u2DLlbmW2sAx71A_SmqoHe6o";
+const VAPID_PUB = "BGH5UKC1oSxflGEvR1SGbuyWCIWxgm9K8hIfi0aMisQa2F_ytUz9UQW79Vb7am-aKZ7oqS3FERYu6SuxNAx7B00";
+const keyOk = () => SB_KEY.startsWith("sb_publishable_");
+const pushOk = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const standalone = () => (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+function urlB64(b){
+  const p = "=".repeat((4 - b.length % 4) % 4), r = (b + p).replace(/-/g, "+").replace(/_/g, "/"), raw = atob(r);
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+async function sendSub(sub){
+  const r = await fetch(SB_URL + "/rest/v1/rpc/register_trade_push", {
+    method: "POST",
+    headers: {"apikey": SB_KEY, "Content-Type": "application/json"},
+    body: JSON.stringify({p_subscription: sub.toJSON()})
+  });
+  if (!r.ok) throw new Error("register " + r.status);
+}
+function alertUi(kind, busy){
+  const box = $("#alertBox");
+  let cls = "alert", icon = ic("bell", 20), txt = "", btn = "";
+  if (kind === "off"){
+    txt = "<b>Alertes sur ce téléphone</b>Reçois chaque nouveau signal, stop et bilan, même app fermée.";
+    btn = '<button class="abtn pri" id="abtn" type="button">Activer</button>';
+  } else if (kind === "on"){
+    cls += " on"; icon = ic("check", 20);
+    txt = "<b>Alertes activées</b>Tu seras prévenu à chaque signal.";
+    btn = '<button class="abtn" id="abtn" type="button">Désactiver</button>';
+  } else if (kind === "denied"){
+    txt = "<b>Alertes bloquées</b>Autorise les notifications pour RADAR TRADE dans les réglages du téléphone, puis reviens ici.";
+  } else if (kind === "ios"){
+    txt = "<b>Alertes sur iPhone</b>Ajoute d'abord l'app à l'écran d'accueil (Partager, puis Sur l'écran d'accueil), ouvre-la, puis active les alertes.";
+  } else if (kind === "err"){
+    txt = "<b>Activation impossible</b>Vérifie ta connexion et réessaie.";
+    btn = '<button class="abtn pri" id="abtn" type="button">Réessayer</button>';
+  } else { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = '<div class="' + cls + '"><div class="ai">' + icon + '</div><div class="at">' + txt + '</div>' + btn + '</div>';
+  const b = $("#abtn");
+  if (b){
+    if (busy){ b.disabled = true; b.textContent = "…"; }
+    b.addEventListener("click", kind === "on" ? disableAlerts : enableAlerts);
+  }
+}
+async function alertInit(){
+  if (!keyOk()) { alertUi("none"); return; }
+  if (!pushOk()) { alertUi(isIos && !standalone() ? "ios" : "none"); return; }
+  if (Notification.permission === "denied") { alertUi("denied"); return; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub && Notification.permission === "granted"){ alertUi("on"); sendSub(sub).catch(()=>{}); }
+    else alertUi("off");
+  } catch(e){ alertUi("off"); }
+}
+async function enableAlerts(){
+  alertUi("off", true);
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted"){ alertUi(perm === "denied" ? "denied" : "off"); return; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: urlB64(VAPID_PUB)});
+    await sendSub(sub);
+    alertUi("on");
+  } catch(e){ alertUi("err"); }
+}
+async function disableAlerts(){
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+  } catch(e){}
+  alertUi("off");
+}
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+alertInit();
 load();
 </script>
 </body>
