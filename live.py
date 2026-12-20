@@ -199,7 +199,7 @@ def advance(sg, keys, bars):
 # --------------------------------------------------- alertes dans l'application (push)
 SB_URL = "https://kaucvlymoxpvkaalxqcf.supabase.co"
 SB_KEY = "sb_publishable_Hz1oB34u2DLlbmW2sAx71A_SmqoHe6o"   # cle publique (visible dans l'app)
-VAPID_SUB = "https://dramanecbl10-bot.github.io/radar-trade-bot/"
+VAPID_SUB = "mailto:radar-trade-bot@users.noreply.github.com"
 _PUSH = {"subs": None}
 
 
