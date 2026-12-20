@@ -2,13 +2,9 @@ name: Signaux en direct (demo)
 
 on:
   schedule:
-    # filet de securite : une fois par heure (le declencheur principal est cron-job.org, toutes les 15 minutes)
-    - cron: "47 9-22 * * 1-5"
+    # lundi a vendredi, a H:02, H:17, H:32 et H:47 UTC, de 9h a 22h (le passage de :17 et :47 rattrape un retard eventuel)
+    - cron: "2,17,32,47 9-22 * * 1-5"
   workflow_dispatch:
-    inputs:
-      test:
-        description: "Envoyer un message de test (true ou false)"
-        default: "false"
 
 permissions:
   contents: write
@@ -26,16 +22,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Installer le module d'alertes
+        run: pip install -q pywebpush
       - name: Chercher les signaux
         env:
           TWELVE_DATA_KEY: ${{ secrets.TWELVE_DATA_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          SEND_TEST: ${{ github.event.inputs.test }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          TRADE_PUSH_SECRET: ${{ secrets.TRADE_PUSH_SECRET }}
         run: python live.py
       - name: Enregistrer l'historique
         run: |
           git config user.name "radar-trade-bot"
           git config user.email "radar-trade-bot@users.noreply.github.com"
-          git add etat_signaux.json || true
-          git add historique.csv || true
+          git add etat_signaux.json historique.csv 2>/dev/null || true
           git diff --cached --quiet || (git commit -m "maj signaux" && git pull --rebase -q && git push -q)
