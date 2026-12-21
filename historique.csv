@@ -2,3 +2,4 @@ paire,sens,heure_signal_utc,prix_ref,tp1,tp2,tp3,stop_touche,pips_moyens,heure_f
 USD/CHF,VENTE,2026-12-16 09:00:00,0.87170,oui,oui,oui,non,30.0,2026-12-17 19:30:00,succes,tp3
 USD/CHF,ACHAT,2026-12-17 20:30:00,0.86693,oui,oui,oui,non,23.3,2026-12-18 23:00:00,succes,24h
 EUR/USD,ACHAT,2026-12-18 15:30:00,1.06794,oui,oui,oui,non,24.6,2026-12-21 15:30:00,succes,24h
+USD/CAD,VENTE,2026-12-21 12:30:00,1.44156,oui,oui,oui,non,30.0,2026-12-21 22:30:00,succes,tp3
